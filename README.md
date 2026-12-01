@@ -4,8 +4,11 @@ Schema-driven execution client for the WhizAI platform.
 
 ## Installation
 
+`@whizurai/cli` is not published to a registry yet (`npm install -g @whizurai/cli` answers 404). Build it from source; it needs the GitHub Packages token described under [Installing from GitHub Packages](#installing-from-github-packages) for `@whizurai/sdk-js`:
+
 ```bash
-npm install -g @whizurai/cli
+git clone https://github.com/whizurai/cli && cd cli
+pnpm install && pnpm build && npm link   # puts `whizzy` on your PATH
 ```
 
 ## Authentication
@@ -50,6 +53,10 @@ whizzy auth status
 ## Core commands
 
 ### `whizzy run` — execute a capability
+
+`<target>` is a capability slug or a spec file. Workflows are not run directly:
+app API keys get `403 WORKFLOW_EXECUTION_FORBIDDEN` from `POST /v1/workflows/run`,
+so run the capability that wraps the workflow (find it with `whizzy inspect`).
 
 ```bash
 # Interactive — prompts for required fields from schema
@@ -112,6 +119,37 @@ whizzy files get <id>
 whizzy files download <id> -o ./results
 ```
 
+### `whizzy models` — which models a run may name as `model`
+
+```bash
+# Every operation: its default (marked *), then each model's id, label, provider,
+# lifecycle, quality and price ($/image with the day it was read)
+whizzy models
+
+# One operation (image_generate | image_edit)
+whizzy models --operation image_edit
+
+# Raw GET /v1/model-router/catalog
+whizzy models --json
+```
+
+### `whizzy automations` — start a run when another finishes
+
+```bash
+# The rule is JSON: name, event, source (outcome | capability | workflow) and action
+# (run_outcome | run_capability | run_workflow). An API key cannot set up run_workflow.
+whizzy automations create --json-file rule.json
+whizzy automations list
+whizzy automations test <id> <runId>
+whizzy automations executions --automation <id>
+
+# What an action may run, with each version's inputs and outputs
+whizzy automations targets capability document:export-text
+
+# The app's daily budget, shared by every automation in it
+whizzy automations budget 20
+```
+
 ### `whizzy outcomes` — run a published outcome and get its result
 
 ```bash
@@ -140,6 +178,32 @@ whizzy outcomes assets <runId>
   (default 600000). Without it, `run` prints the run id and returns.
 - Insufficient balance prints the error code and the link to add ACU.
 - Goes through `@whizurai/sdk-js` (`client.outcomes`).
+
+#### Interactive outcome runs
+
+An interactive outcome runs as item invocations you authorize one command at a
+time (platform doc: whizai-platform `docs/interactive-outcome-runs.md`).
+
+```bash
+# Review as you go: only the first step (the plan) is authorized
+whizzy outcomes run interactive-five-shot-story -i idea="a fox learns to fly" --execution-policy review
+
+# Items, every slot's chosen version and freshness, next actions, spend
+whizzy outcomes workspace <runId>          # --json for the full workspace
+
+# One command; prints {"result": ..., "workspace": ...}
+whizzy outcomes command <runId> --json '{"action":"generate","operation":"image","targets":[{"itemId":"<itemId>"}]}'
+whizzy outcomes command <runId> --json '{"action":"finish_remaining","expectedControlRevision":3,"preview":true}'
+whizzy outcomes command <runId> --json '{"action":"pause","expectedControlRevision":3}' --client-action-id pause-0001
+```
+
+- `--json` takes one `InteractiveCommand` (`@whizurai/types`): `apply_edit`,
+  `choose_version`, `generate`, `regenerate_item`, `regenerate_plan`,
+  `replace_plan`, `finish_remaining`, `pause`, `cancel`, `retry`.
+- A `clientActionId` is generated unless you pass `--client-action-id`
+  (previews send none). Reusing your own key replays the original result.
+- A stale command (409 `STATE_CHANGED` and friends) prints the code and the
+  current control revision; re-read the workspace and send it again.
 
 
 ```bash
