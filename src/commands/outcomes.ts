@@ -3,7 +3,7 @@
  *
  * Usage:
  *   whizzy outcomes run <slug> --input prompt="a red bicycle" [--input n=2] [--inputs-json inputs.json]
- *                              [--variant v] [--idempotency-key k] [--app-id a]
+ *                              [--file pledge_lines=lines.csv] [--variant v] [--idempotency-key k] [--app-id a]
  *                              [--wait [--interval ms] [--timeout ms]] [--json]
  *   whizzy outcomes status <runId> [--json]
  *   whizzy outcomes assets <runId> [--json]
@@ -17,6 +17,7 @@ import chalk from 'chalk';
 import { WhizuraiClient, TERMINAL_OUTCOME_RUN_STATUSES } from '@whizurai/sdk-js';
 import type { OutcomeRun, OutcomeRunAsset, OutcomeRunHandle } from '@whizurai/sdk-js';
 import { AuthManager } from '../auth';
+import { uploadInputs } from './files';
 
 /**
  * `key=value` → `{ key: value }`. The value is parsed as JSON when it parses
@@ -112,6 +113,7 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
     .command('run <slug>')
     .description('Start a run of a published outcome')
     .option('-i, --input <key=value>', 'Input field (repeatable; value parsed as JSON when it parses)', collect, [])
+    .option('-f, --file <key=path>', 'File input: uploads the file (repeat a key for a list)', collect, [])
     .option('--inputs-json <file>', 'JSON object of inputs (each --input overrides a key)')
     .option('--variant <slug>', 'Variant to run (default variant when omitted)')
     .option('--idempotency-key <key>', 'Replays the same run for the same key and inputs')
@@ -122,6 +124,7 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
     .option('--json', 'Output raw JSON')
     .action(async (slug: string, opts: {
       input: string[];
+      file: string[];
       inputsJson?: string;
       variant?: string;
       idempotencyKey?: string;
@@ -134,6 +137,7 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
       try {
         const inputs = buildInputs(opts.input, opts.inputsJson);
         const client = makeClient(authManager);
+        if (opts.file.length) Object.assign(inputs, await uploadInputs(client, opts.file));
         const handle = await client.outcomes.run(slug, inputs, {
           variant: opts.variant,
           idempotencyKey: opts.idempotencyKey,

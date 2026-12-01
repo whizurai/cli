@@ -100,6 +100,18 @@ whizzy video-routes
 whizzy video-routes --json
 ```
 
+### `whizzy files` — upload input files, download result files
+
+```bash
+# Prints an id and a URL to use as a file or image input (at most 50 MB each)
+whizzy files upload lines.csv receipts.csv
+
+whizzy files get <id>
+
+# Saves under its own name; never replaces a file without --force
+whizzy files download <id> -o ./results
+```
+
 ### `whizzy outcomes` — run a published outcome and get its result
 
 ```bash
@@ -112,6 +124,9 @@ whizzy outcomes run product-shot --inputs-json inputs.json --variant square --id
 
 # Machine-readable: {"outcomeRun": {...}, "assets": [...]} with --wait
 whizzy outcomes run product-shot -i prompt="a red bicycle" --wait --json
+
+# Give it files: each is uploaded first; repeat a key for a list
+whizzy outcomes run multiwave-pledge-packing-manifest -f pledge_lines=lines.csv -f receipts=receipts.csv --wait
 
 # A run started elsewhere
 whizzy outcomes status <runId>

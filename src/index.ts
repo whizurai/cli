@@ -28,6 +28,7 @@ import { makeGenerateCommand } from './commands/generate';
 import { makeWatchCommand } from './commands/watch';
 import { makeVideoRoutesCommand } from './commands/video-routes';
 import { makeOutcomesCommand } from './commands/outcomes';
+import { makeFilesCommand } from './commands/files';
 import { CLI_VERSION } from './version';
 
 // Load environment variables
@@ -461,6 +462,7 @@ program.addCommand(makeGenerateCommand(authManager));
 program.addCommand(makeWatchCommand(authManager));
 program.addCommand(makeVideoRoutesCommand(authManager));
 program.addCommand(makeOutcomesCommand(authManager));
+program.addCommand(makeFilesCommand(authManager));
 
 // Error handling
 program.on('command:*', () => {
