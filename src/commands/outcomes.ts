@@ -196,5 +196,35 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
       }
     });
 
+  cmd
+    .command('results <runId>')
+    .description("List an outcome run's results and which are saved to Assets")
+    .option('--json', 'Output raw JSON')
+    .action(async (runId: string, opts: { json?: boolean }) => {
+      try {
+        const results = await makeClient(authManager).outcomes.results(runId);
+        console.log(
+          opts.json
+            ? JSON.stringify({ results }, null, 2)
+            : results.map((r) => `${r.key.padEnd(24)} ${r.kind.padEnd(6)} ${r.artifactId ?? 'not saved'}`).join('\n') || 'No results.',
+        );
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  cmd
+    .command('save <runId> <key>')
+    .description('Save one result to Assets (safe to repeat)')
+    .option('--json', 'Output raw JSON')
+    .action(async (runId: string, key: string, opts: { json?: boolean }) => {
+      try {
+        const saved = await makeClient(authManager).outcomes.saveResult(runId, key);
+        console.log(opts.json ? JSON.stringify(saved, null, 2) : `${saved.created ? 'Saved' : 'Already in Assets'}: ${saved.artifactId}`);
+      } catch (err) {
+        fail(err);
+      }
+    });
+
   return cmd;
 }
