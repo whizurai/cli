@@ -30,6 +30,7 @@ import { makeVideoRoutesCommand } from './commands/video-routes';
 import { makeModelsCommand } from './commands/models';
 import { makeOutcomesCommand } from './commands/outcomes';
 import { makeFilesCommand } from './commands/files';
+import { makeAutomationsCommand } from './commands/automations';
 import { CLI_VERSION } from './version';
 
 // Load environment variables
@@ -465,6 +466,7 @@ program.addCommand(makeVideoRoutesCommand(authManager));
 program.addCommand(makeModelsCommand(authManager));
 program.addCommand(makeOutcomesCommand(authManager));
 program.addCommand(makeFilesCommand(authManager));
+program.addCommand(makeAutomationsCommand(authManager));
 
 // Error handling
 program.on('command:*', () => {
