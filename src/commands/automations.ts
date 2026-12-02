@@ -25,7 +25,7 @@ import fs from 'fs';
 import { Command } from 'commander';
 import chalk from 'chalk';
 import { WhizuraiClient } from '@whizurai/sdk-js';
-import type { AutomationOneShotInput, AutomationScope, CreateAutomationInput } from '@whizurai/sdk-js';
+import type { AutomationOneShotInput, CreateAutomationInput } from '@whizurai/sdk-js';
 import { AuthManager } from '../auth';
 
 export function readJsonFile<T>(file: string): T {
