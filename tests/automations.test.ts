@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { errorLines, makeAutomationsCommand, parseAcu } from '../src/commands/automations';
+import { errorLines, makeAutomationsCommand, parseAcu, parseRunKind } from '../src/commands/automations';
 
 const run = async (args: string[]) => {
   const calls: unknown[][] = [];
@@ -26,6 +26,25 @@ describe('whizzy automations', () => {
   it('uses one run once, under the given request id', async () => {
     const shot = { name: 'n', mode: 'use_results', action: { type: 'run_capability', capability: 'c', version: 'v1', inputs: {} } };
     expect(await run(['use', 'run1', '--json-file', json(shot), '--request-id', 'r'])).toEqual([['oneShot', { ...shot, source: { kind: 'outcome_run', runId: 'run1' }, clientRequestId: 'r' }, {}]]);
+  });
+
+  it('uses one capability or workflow run, and says what a run page is', async () => {
+    const shot = { name: 'n', mode: 'when_succeeds', action: { type: 'run_workflow', workflow: 'w', version: 'latest', inputs: {} } };
+    expect(await run(['use', 'run1', '--json-file', json(shot), '--kind', 'workflow_run', '--request-id', 'r'])).toEqual([['oneShot', { ...shot, source: { kind: 'workflow_run', runId: 'run1' }, clientRequestId: 'r' }, {}]]);
+    expect(await run(['run-source', 'run1', '--app-id', 'app'])).toEqual([['runSource', 'run1', { appId: 'app' }]]);
+    expect(() => parseRunKind('step')).toThrow('--kind is one of');
+  });
+
+  it('sends step, schedule and primitive rules unchanged', async () => {
+    const action = { type: 'run_workflow', workflow: 'w', version: 'latest', inputs: { day: { from: 'schedule', field: 'date' } } };
+    for (const [event, source] of [
+      ['schedule.fired', { kind: 'schedule', cron: '0 9 * * 1-5', timezone: 'America/Los_Angeles', missed: 'skip' }],
+      ['primitive.created', { kind: 'primitive', type: 'dataset' }],
+      ['step.succeeded', { kind: 'step', producer: 'workflow', target: 'w', version: 'any', step: 'draft' }],
+    ] as const) {
+      const rule = { name: 'n', event, source, action };
+      expect(await run(['create', '--json-file', json(rule)])).toEqual([['create', rule, {}]]);
+    }
   });
 
   it('filters, toggles, retries and lists targets', async () => {

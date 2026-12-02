@@ -1,12 +1,15 @@
 /**
- * whizzy automations — when a run finishes, start another with its results.
+ * whizzy automations — when a run finishes, a step succeeds, a schedule comes round,
+ * a result is saved or a primitive is created, start an outcome, capability or workflow.
  *
  * Usage:
  *   whizzy automations list | get <id> | delete <id> | enable <id> | disable <id>
  *   whizzy automations create --json-file rule.json
  *   whizzy automations update <id> --json-file changes.json
  *   whizzy automations test <id> <runId>
- *   whizzy automations use <runId> --json-file shot.json      (one run, one downstream run)
+ *   whizzy automations use <runId> --json-file shot.json [--kind capability_run|workflow_run]
+ *                                                             (one run, one downstream run)
+ *   whizzy automations run-source <runId>                     (what a run page can be used as)
  *   whizzy automations executions [--automation id] [--source-run id] [--limit n]
  *   whizzy automations retry <executionId>
  *   whizzy automations budget [acuPerDay]
@@ -22,7 +25,7 @@ import fs from 'fs';
 import { Command } from 'commander';
 import chalk from 'chalk';
 import { WhizuraiClient } from '@whizurai/sdk-js';
-import type { AutomationOneShotInput, AutomationSource, CreateAutomationInput } from '@whizurai/sdk-js';
+import type { AutomationOneShotInput, AutomationScope, CreateAutomationInput } from '@whizurai/sdk-js';
 import { AuthManager } from '../auth';
 
 export function readJsonFile<T>(file: string): T {
@@ -47,6 +50,23 @@ function makeClient(authManager: AuthManager): WhizuraiClient {
   return new WhizuraiClient({ apiKey: config.apiKey, baseUrl: config.baseUrl });
 }
 
+/** The one-run source kinds a one-shot names. */
+export const ONE_RUN_KINDS = ['outcome_run', 'capability_run', 'workflow_run'] as const;
+type OneRunKind = (typeof ONE_RUN_KINDS)[number];
+
+export function parseRunKind(text: string | undefined): OneRunKind {
+  const kind = text ?? 'outcome_run';
+  if (!(ONE_RUN_KINDS as readonly string[]).includes(kind)) throw new Error(`--kind is one of ${ONE_RUN_KINDS.join(', ')}.`);
+  return kind as OneRunKind;
+}
+
+/**
+ * `runSource` arrives in @whizurai/sdk-js 3.18.0. Until that is published this CLI
+ * builds against 3.17.0, so the method is looked up rather than typed; `^3.17.0`
+ * picks it up on install once 3.18.0 is out.
+ */
+type RunSourceClient = { runSource?: (runId: string, scope?: AutomationScope) => Promise<unknown> };
+
 /** The message, then each refused setting by name. */
 export function errorLines(err: unknown): string[] {
   const e = err as { message?: string; code?: string; details?: { issues?: Array<{ field: string; message: string }> } };
@@ -54,7 +74,7 @@ export function errorLines(err: unknown): string[] {
 }
 
 export function makeAutomationsCommand(authManager: AuthManager, client: () => Pick<WhizuraiClient, 'automations'> = () => makeClient(authManager)): Command {
-  const cmd = new Command('automations').description('Start a run when another finishes');
+  const cmd = new Command('automations').description('Start a run when another finishes, a step succeeds, on a schedule or when a primitive is created');
 
   const sub = (name: string, description: string, run: (args: string[], opts: Record<string, string | undefined>, scope: { appId?: string }) => Promise<unknown>) =>
     cmd.command(name).description(description).option('--app-id <id>', 'App, when the key is not bound to one').action(async (...all: unknown[]) => {
@@ -82,13 +102,20 @@ export function makeAutomationsCommand(authManager: AuthManager, client: () => P
     return { deleted: id };
   });
   sub('test <id> <runId>', 'Would this run have matched, and with what input?', ([id, runId], _opts, scope) => api().test(id, runId, scope));
-  sub('use <runId>', 'Start one run from one exact outcome run', ([runId], opts, scope) => {
+  sub('use <runId>', 'Start one run from one exact outcome, capability or workflow run', ([runId], opts, scope) => {
     const shot = readJsonFile<Omit<AutomationOneShotInput, 'source' | 'clientRequestId'>>(opts.jsonFile as string);
-    const source: Extract<AutomationSource, { kind: 'outcome_run' }> = { kind: 'outcome_run', runId };
+    // sdk-js 3.17.0 types only outcome_run here; the platform takes all three.
+    const source = { kind: parseRunKind(opts.kind), runId } as AutomationOneShotInput['source'];
     return api().oneShot({ ...shot, source, clientRequestId: opts.requestId ?? randomUUID() }, scope);
   })
     .requiredOption('--json-file <path>', 'name, mode (when_succeeds | use_results | on_failure) and action, as JSON')
+    .option('--kind <kind>', 'outcome_run (default), capability_run or workflow_run; run-source says which')
     .option('--request-id <id>', 'The same id is the same execution; generated when omitted');
+  sub('run-source <runId>', 'What a capability or workflow run page can be used as, with its outputs', ([runId], _opts, scope) => {
+    const automations = api() as unknown as RunSourceClient;
+    if (!automations.runSource) throw new Error('run-source needs @whizurai/sdk-js 3.18.0 or later.');
+    return automations.runSource(runId, scope);
+  });
   sub('executions', 'What automations did', (_args, opts, scope) =>
     api().executions({ ...scope, ...(opts.automation && { automationId: opts.automation }), ...(opts.sourceRun && { sourceRunId: opts.sourceRun }), ...(opts.limit && { limit: Number(opts.limit) }) }))
     .option('--automation <id>', 'Only this automation')

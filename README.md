@@ -133,17 +133,24 @@ whizzy models --operation image_edit
 whizzy models --json
 ```
 
-### `whizzy automations` — start a run when another finishes
+### `whizzy automations` — start a run when another finishes, a step succeeds, on a schedule or when a primitive is created
 
 ```bash
-# The rule is JSON: name, event, source (outcome | capability | workflow) and action
-# (run_outcome | run_capability | run_workflow). An API key cannot set up run_workflow.
+# The rule is JSON: name, event, source and action (run_outcome | run_capability | run_workflow).
+# Sources: outcome | capability | workflow (run.succeeded / run.failed), saved_asset (asset.saved),
+# step (step.succeeded), schedule (schedule.fired: cron, timezone, missed) and
+# primitive (primitive.created: type and/or slug). An API key cannot set up run_workflow.
 whizzy automations create --json-file rule.json
 whizzy automations list
 whizzy automations test <id> <runId>
 whizzy automations executions --automation <id>
 
-# What an action may run, with each version's inputs and outputs
+# One downstream run from one exact run. run-source says whether a run page is a
+# capability_run or a workflow_run, and which outputs it has.
+whizzy automations run-source <runId>
+whizzy automations use <runId> --kind capability_run --json-file shot.json
+
+# What an action may run, with each version's inputs, outputs and steps
 whizzy automations targets capability document:export-text
 
 # The app's daily budget, shared by every automation in it
