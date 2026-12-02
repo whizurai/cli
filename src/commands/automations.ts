@@ -60,13 +60,6 @@ export function parseRunKind(text: string | undefined): OneRunKind {
   return kind as OneRunKind;
 }
 
-/**
- * `runSource` arrives in @whizurai/sdk-js 3.18.0. Until that is published this CLI
- * builds against 3.17.0, so the method is looked up rather than typed; `^3.17.0`
- * picks it up on install once 3.18.0 is out.
- */
-type RunSourceClient = { runSource?: (runId: string, scope?: AutomationScope) => Promise<unknown> };
-
 /** The message, then each refused setting by name. */
 export function errorLines(err: unknown): string[] {
   const e = err as { message?: string; code?: string; details?: { issues?: Array<{ field: string; message: string }> } };
@@ -104,18 +97,13 @@ export function makeAutomationsCommand(authManager: AuthManager, client: () => P
   sub('test <id> <runId>', 'Would this run have matched, and with what input?', ([id, runId], _opts, scope) => api().test(id, runId, scope));
   sub('use <runId>', 'Start one run from one exact outcome, capability or workflow run', ([runId], opts, scope) => {
     const shot = readJsonFile<Omit<AutomationOneShotInput, 'source' | 'clientRequestId'>>(opts.jsonFile as string);
-    // sdk-js 3.17.0 types only outcome_run here; the platform takes all three.
-    const source = { kind: parseRunKind(opts.kind), runId } as AutomationOneShotInput['source'];
+    const source: AutomationOneShotInput['source'] = { kind: parseRunKind(opts.kind), runId };
     return api().oneShot({ ...shot, source, clientRequestId: opts.requestId ?? randomUUID() }, scope);
   })
     .requiredOption('--json-file <path>', 'name, mode (when_succeeds | use_results | on_failure) and action, as JSON')
     .option('--kind <kind>', 'outcome_run (default), capability_run or workflow_run; run-source says which')
     .option('--request-id <id>', 'The same id is the same execution; generated when omitted');
-  sub('run-source <runId>', 'What a capability or workflow run page can be used as, with its outputs', ([runId], _opts, scope) => {
-    const automations = api() as unknown as RunSourceClient;
-    if (!automations.runSource) throw new Error('run-source needs @whizurai/sdk-js 3.18.0 or later.');
-    return automations.runSource(runId, scope);
-  });
+  sub('run-source <runId>', 'What a capability or workflow run page can be used as, with its outputs', ([runId], _opts, scope) => api().runSource(runId, scope));
   sub('executions', 'What automations did', (_args, opts, scope) =>
     api().executions({ ...scope, ...(opts.automation && { automationId: opts.automation }), ...(opts.sourceRun && { sourceRunId: opts.sourceRun }), ...(opts.limit && { limit: Number(opts.limit) }) }))
     .option('--automation <id>', 'Only this automation')
