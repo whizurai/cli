@@ -25,7 +25,10 @@ jobs:
           node-version: '20'
           registry-url: 'https://npm.pkg.github.com'
           scope: '@whizurai'
+      # The CLI installs @whizurai/sdk-js from GitHub Packages, so install needs the token too.
       - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm exec jest --maxWorkers=2
