@@ -4,7 +4,13 @@ Schema-driven execution client for the WhizAI platform.
 
 ## Installation
 
-`@whizurai/cli` is not published to a registry yet (`npm install -g @whizurai/cli` answers 404). Build it from source; it needs the GitHub Packages token described under [Installing from GitHub Packages](#installing-from-github-packages) for `@whizurai/sdk-js`:
+`@whizurai/cli` is published to GitHub Packages (from 1.4.1). With the token described under [Installing from GitHub Packages](#installing-from-github-packages):
+
+```bash
+npm install -g @whizurai/cli --registry https://npm.pkg.github.com
+```
+
+Or build it from source:
 
 ```bash
 git clone https://github.com/whizurai/cli && cd cli
