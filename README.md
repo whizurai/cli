@@ -286,3 +286,12 @@ whizzy proxy start
 ## License
 
 MIT
+
+### Private processing storage
+
+Applications enabled for private processing can verify storage before sending inputs or spending processing credits. `GET /v1/files/privacy` requires the application's API key and read permission; it returns `storage.access = private-signed-v1`, `ready = true`, and `grantSeconds`. Unavailable or unconfigured storage fails with 409/503. Uploads opt in with `storageAccess: private`; capability runs use `runFlags.storageAccess: private`, and synchronous image requests use `metadata.storageAccess: private`. Private URLs are bounded grants: keep identifiers and fetch through authenticated file access rather than publishing grants. Other runs retain their existing storage policy.
+
+```sh
+whizzy files privacy --json
+whizzy files upload pet.png --private
+```

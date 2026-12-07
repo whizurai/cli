@@ -35,8 +35,8 @@ export function formatFile(f: StoredFile): string {
   return [`${f.id}  ${f.filename ?? '-'}  ${f.contentType ?? '-'}  ${f.sizeBytes ?? '-'} bytes`, ...(f.url ? [`  ${f.url}`] : [])].join('\n');
 }
 
-export async function uploadPath(client: Pick<WhizuraiClient, 'files'>, file: string, contentType?: string): Promise<StoredFile> {
-  return client.files.upload({ data: fs.readFileSync(file), filename: path.basename(file), contentType: contentType ?? contentTypeOf(file) });
+export async function uploadPath(client: Pick<WhizuraiClient, 'files'>, file: string, contentType?: string, storageAccess?: 'private'): Promise<StoredFile> {
+  return client.files.upload({ data: fs.readFileSync(file), filename: path.basename(file), contentType: contentType ?? contentTypeOf(file), storageAccess });
 }
 
 /**
@@ -87,16 +87,26 @@ export function makeFilesCommand(authManager: AuthManager): Command {
     .command('upload <paths...>')
     .description('Upload files (at most 50 MB each); prints an id and URL to use as an input')
     .option('--content-type <type>', 'MIME type (default: from the extension)')
+    .option('--private', 'Require verified private storage')
     .option('--json', 'Output raw JSON')
-    .action(async (paths: string[], opts: { contentType?: string; json?: boolean }) => {
+    .action(async (paths: string[], opts: { contentType?: string; json?: boolean; private?: boolean }) => {
       try {
         const client = makeClient(authManager);
         const files: StoredFile[] = [];
-        for (const file of paths) files.push(await uploadPath(client, file, opts.contentType));
+        for (const file of paths) files.push(await uploadPath(client, file, opts.contentType, opts.private ? 'private' : undefined));
         console.log(opts.json ? JSON.stringify({ files }, null, 2) : files.map(formatFile).join('\n'));
       } catch (err) {
         fail(err);
       }
+    });
+
+  cmd
+    .command('privacy')
+    .description('Verify private processing storage for your application')
+    .option('--json', 'Output raw JSON')
+    .action(async () => {
+      try { console.log(JSON.stringify(await makeClient(authManager).files.privacy(), null, 2)); }
+      catch (err) { fail(err); }
     });
 
   cmd
