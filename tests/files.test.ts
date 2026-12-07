@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-const mockFiles = { upload: jest.fn(), get: jest.fn(), download: jest.fn() };
+const mockFiles = { privacy: jest.fn(), upload: jest.fn(), get: jest.fn(), download: jest.fn() };
 const mockRun = jest.fn();
 jest.mock('@whizurai/sdk-js', () => ({
   TERMINAL_OUTCOME_RUN_STATUSES: ['SUCCEEDED', 'FAILED', 'CANCELLED'],
@@ -68,4 +68,12 @@ it('saves a download under its own last name part and never replaces a file with
   expect(fs.readFileSync(path.join(dir, 'r.csv'), 'utf8')).toBe('mine');
   await run('--force');
   expect(fs.readFileSync(path.join(dir, 'r.csv'), 'utf8')).toBe('x,y');
+});
+
+it('checks private readiness and explicitly uploads privately', async () => {
+  mockFiles.privacy.mockResolvedValue({ storage: { access: 'private-signed-v1', ready: true, grantSeconds: 604800 } });
+  await makeFilesCommand(auth).parseAsync(['privacy', '--json'], { from: 'user' });
+  expect(mockFiles.privacy).toHaveBeenCalledTimes(1);
+  await makeFilesCommand(auth).parseAsync(['upload', put('pet.png'), '--private'], { from: 'user' });
+  expect(mockFiles.upload).toHaveBeenCalledWith(expect.objectContaining({ storageAccess: 'private' }));
 });
