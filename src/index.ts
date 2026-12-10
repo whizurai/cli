@@ -30,6 +30,7 @@ import { makeVideoRoutesCommand } from './commands/video-routes';
 import { makeModelsCommand } from './commands/models';
 import { makeOutcomesCommand } from './commands/outcomes';
 import { makeFilesCommand } from './commands/files';
+import { makeSpeechCommand } from './commands/speech';
 import { makeAutomationsCommand } from './commands/automations';
 import { CLI_VERSION } from './version';
 
@@ -466,6 +467,7 @@ program.addCommand(makeVideoRoutesCommand(authManager));
 program.addCommand(makeModelsCommand(authManager));
 program.addCommand(makeOutcomesCommand(authManager));
 program.addCommand(makeFilesCommand(authManager));
+program.addCommand(makeSpeechCommand(authManager));
 program.addCommand(makeAutomationsCommand(authManager));
 
 // Error handling

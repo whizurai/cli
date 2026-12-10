@@ -125,6 +125,18 @@ whizzy files get <id>
 whizzy files download <id> -o ./results
 ```
 
+### `whizzy speech` — register a recording to clone a voice from
+
+```bash
+# A PCM mono WAV, 1 to 60 s, at most 16 MB. Prints the artifact id to send as
+# referenceAudioArtifactId to speech:synthesize (qwen3-tts, chatterbox).
+whizzy speech register-reference fefe.wav --name "FeFe, kept audition"
+```
+
+The same application registering the same recording again gets the same
+artifact. A registered reference does not expire. The platform checks ownership
+and format only, never whether the speaker agreed to be cloned.
+
 ### `whizzy models` — which models a run may name as `model`
 
 ```bash
