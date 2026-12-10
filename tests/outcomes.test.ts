@@ -9,6 +9,7 @@ import path from 'path';
 
 const mockOutcomes = {
   run: jest.fn(),
+  quote: jest.fn(),
   getRun: jest.fn(),
   assets: jest.fn(),
   pollUntilDone: jest.fn(),
@@ -31,6 +32,7 @@ import {
   isTerminal,
   formatRun,
   formatAssets,
+  formatQuote,
   formatWorkspace,
   parseCommand,
   parseExecutionPolicy,
@@ -212,6 +214,75 @@ const workspace = {
   assembly: { ...slot('Not generated', { slot: 'assembly' }), readyCount: 0, requiredCount: 5, blocker: 'Shot 1 has no clip' },
   finishRemaining: { enabled: true, reason: null, estimateAcu: 30 },
 };
+
+describe('whizzy outcomes quote', () => {
+  let log: jest.SpyInstance;
+  let err: jest.SpyInstance;
+  let exit: jest.SpyInstance;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    exit = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+  });
+  afterEach(() => {
+    log.mockRestore();
+    err.mockRestore();
+    exit.mockRestore();
+  });
+
+  const quote = {
+    estimatedACU: 12,
+    source: 'quoted' as const,
+    unlimited: false,
+    availableACU: 40,
+    canStart: true,
+    refusal: null,
+  };
+
+  it('quotes through the SDK with inputs, variant and app, and prints JSON', async () => {
+    mockOutcomes.quote.mockResolvedValue(quote);
+    await makeOutcomesCommand(auth).parseAsync(
+      ['quote', 'product-shot', '-i', 'n=2', '--variant', 'square', '--app-id', 'app_1', '--json'],
+      { from: 'user' }
+    );
+    expect(mockOutcomes.quote).toHaveBeenCalledWith('product-shot', {
+      inputs: { n: 2 },
+      variant: 'square',
+      appId: 'app_1',
+    });
+    expect(JSON.parse(log.mock.calls[0][0])).toEqual({ quote });
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('sends only inputs when nothing else is given', async () => {
+    mockOutcomes.quote.mockResolvedValue(quote);
+    await makeOutcomesCommand(auth).parseAsync(['quote', 'product-shot'], { from: 'user' });
+    expect(mockOutcomes.quote).toHaveBeenCalledWith('product-shot', { inputs: {} });
+  });
+
+  it('formatQuote shows the estimate, balance and refusal', () => {
+    const text = formatQuote('product-shot', {
+      ...quote,
+      availableACU: 3,
+      canStart: false,
+      refusal: { code: 'INSUFFICIENT_BALANCE', message: 'Not enough ACU.' },
+    });
+    expect(text).toMatch(/Est\. ACU:\s+12 \(quoted\)/);
+    expect(text).toMatch(/3 ACU available/);
+    expect(text).toMatch(/Can start: no/);
+    expect(text).toMatch(/INSUFFICIENT_BALANCE: Not enough ACU\./);
+    expect(formatQuote('x', { ...quote, unlimited: true, availableACU: null })).toMatch(/Balance:\s+unlimited/);
+    expect(formatQuote('x', { ...quote, source: 'unquoted', canStart: false })).toMatch(/cannot be priced/);
+  });
+
+  it('prints the error code on OUTCOME_NOT_FOUND and exits 1', async () => {
+    mockOutcomes.quote.mockRejectedValue(Object.assign(new Error('No such outcome.'), { code: 'OUTCOME_NOT_FOUND' }));
+    await makeOutcomesCommand(auth).parseAsync(['quote', 'missing'], { from: 'user' });
+    expect(err.mock.calls.flat().join(' ')).toMatch(/OUTCOME_NOT_FOUND: No such outcome\./);
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+});
 
 describe('interactive runs', () => {
   let log: jest.SpyInstance;

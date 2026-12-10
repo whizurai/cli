@@ -191,6 +191,10 @@ whizzy outcomes run product-shot -i prompt="a red bicycle" --wait --json
 # Give it files: each is uploaded first; repeat a key for a list
 whizzy outcomes run multiwave-pledge-packing-manifest -f pledge_lines=lines.csv -f receipts=receipts.csv --wait
 
+# What a run would hold from the balance and whether it would start now; starts nothing.
+# Inputs may be incomplete; same --input/--inputs-json/--variant/--app-id as run.
+whizzy outcomes quote product-shot -i prompt="a red bicycle"   # --json for {"quote": {...}}
+
 # A run started elsewhere
 whizzy outcomes status <runId>
 whizzy outcomes assets <runId>
@@ -202,6 +206,9 @@ whizzy outcomes assets <runId>
 - `--wait` polls every `--interval` ms (default 2000) up to `--timeout` ms
   (default 600000). Without it, `run` prints the run id and returns.
 - Insufficient balance prints the error code and the link to add ACU.
+- `quote` prints the estimated ACU and its source, the available balance, whether
+  the run can start now and, if not, the refusal code (e.g. `INSUFFICIENT_BALANCE`).
+  One credit is one ACU.
 - Goes through `@whizurai/sdk-js` (`client.outcomes`).
 
 #### Interactive outcome runs

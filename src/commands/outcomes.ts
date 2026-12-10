@@ -6,6 +6,7 @@
  *                              [--file pledge_lines=lines.csv] [--variant v] [--idempotency-key k] [--app-id a]
  *                              [--execution-policy automatic|review]
  *                              [--wait [--interval ms] [--timeout ms]] [--json]
+ *   whizzy outcomes quote <slug> [--input k=v] [--inputs-json f] [--variant v] [--app-id a] [--json]
  *   whizzy outcomes status <runId> [--json]
  *   whizzy outcomes assets <runId> [--json]
  *   whizzy outcomes workspace <runId> [--json]                  (interactive runs)
@@ -26,6 +27,7 @@ import type {
   OutcomeRun,
   OutcomeRunAsset,
   OutcomeRunHandle,
+  OutcomeRunQuote,
 } from '@whizurai/sdk-js';
 import { AuthManager } from '../auth';
 import { uploadInputs } from './files';
@@ -78,6 +80,18 @@ export function formatHandle(h: OutcomeRunHandle): string {
     `Est. ACU: ${h.estimatedACU ?? 'unknown'}`,
     `Poll:     whizzy outcomes status ${h.id}`,
   ].join('\n');
+}
+
+/** A quote: what the run would hold, the balance it would hold it from, and whether it starts now. */
+export function formatQuote(slug: string, q: OutcomeRunQuote): string {
+  const lines = [
+    `Outcome:   ${slug}`,
+    `Est. ACU:  ${q.source === 'unquoted' ? 'cannot be priced' : `${q.estimatedACU} (${q.source})`}`,
+    `Balance:   ${q.unlimited ? 'unlimited' : q.availableACU === null ? 'not funded' : `${q.availableACU} ACU available`}`,
+    `Can start: ${q.canStart ? 'yes' : 'no'}`,
+  ];
+  if (q.refusal) lines.push(`Refusal:   ${q.refusal.code}: ${q.refusal.message}`);
+  return lines.join('\n');
 }
 
 export function formatRun(r: OutcomeRun): string {
@@ -239,6 +253,34 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
           if (run.status === 'SUCCEEDED') console.log(`Assets:\n${formatAssets(assets)}`);
         }
         if (run.status !== 'SUCCEEDED') process.exit(1);
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  cmd
+    .command('quote <slug>')
+    .description('What a run would hold from the balance and whether it would start now; starts nothing')
+    .option('-i, --input <key=value>', 'Input field (repeatable; value parsed as JSON when it parses)', collect, [])
+    .option('--inputs-json <file>', 'JSON object of inputs (each --input overrides a key)')
+    .option('--variant <slug>', 'Variant to quote (default variant when omitted)')
+    .option('--app-id <id>', "App the run would belong to (defaults to the API key's app)")
+    .option('--json', 'Output raw JSON')
+    .action(async (slug: string, opts: {
+      input: string[];
+      inputsJson?: string;
+      variant?: string;
+      appId?: string;
+      json?: boolean;
+    }) => {
+      try {
+        const inputs = buildInputs(opts.input, opts.inputsJson);
+        const quote = await makeClient(authManager).outcomes.quote(slug, {
+          inputs,
+          ...(opts.variant && { variant: opts.variant }),
+          ...(opts.appId && { appId: opts.appId }),
+        });
+        console.log(opts.json ? JSON.stringify({ quote }, null, 2) : formatQuote(slug, quote));
       } catch (err) {
         fail(err);
       }
