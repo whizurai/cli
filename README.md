@@ -133,6 +133,15 @@ whizzy files download <id> -o ./results
 whizzy speech register-reference fefe.wav --name "FeFe, kept audition"
 ```
 
+Voice conversion (`chatterbox-vc`, `speech:synthesize@v4`) takes two registered
+recordings: the voice to speak in as `referenceAudioArtifactId` and the
+performance to re-voice (30 s at most) as `performanceAudioArtifactId`.
+Register each with this command; the id it prints is good for either field.
+
+```bash
+whizzy speech register-reference take.wav --name "Line 3, my read"
+```
+
 The same application registering the same recording again gets the same
 artifact. A registered reference does not expire. The platform checks ownership
 and format only, never whether the speaker agreed to be cloned.
