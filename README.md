@@ -153,7 +153,7 @@ and format only, never whether the speaker agreed to be cloned.
 # lifecycle, quality and price ($/image with the day it was read)
 whizzy models
 
-# One operation (image_generate | image_edit)
+# One operation (image_generate | image_edit | text)
 whizzy models --operation image_edit
 
 # Raw GET /v1/model-router/catalog
