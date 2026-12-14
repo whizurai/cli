@@ -294,7 +294,7 @@ export interface VideoRouteTable {
 // ─── Model catalogue (GET /v1/model-router/catalog) ─────────────────────────
 // Mirrors ModelCatalog in @whizurai/types 1.16.0.
 
-export const CATALOG_OPERATIONS = ['image_generate', 'image_edit'] as const;
+export const CATALOG_OPERATIONS = ['image_generate', 'image_edit', 'text'] as const;
 
 export type CatalogOperation = (typeof CATALOG_OPERATIONS)[number];
 
