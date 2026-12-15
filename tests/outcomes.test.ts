@@ -15,6 +15,7 @@ const mockOutcomes = {
   pollUntilDone: jest.fn(),
   workspace: jest.fn(),
   command: jest.fn(),
+  createRevision: jest.fn(),
 };
 const mockCtor = jest.fn();
 
@@ -34,6 +35,7 @@ import {
   formatAssets,
   formatQuote,
   formatWorkspace,
+  formatRevision,
   parseCommand,
   parseExecutionPolicy,
   makeOutcomesCommand,
@@ -321,6 +323,83 @@ describe('interactive runs', () => {
     expect(out).toMatch(/image\s+Not generated — Choose a description first/);
     expect(out).toMatch(/0\/5 ready — Shot 1 has no clip/);
     expect(out).toMatch(/Finish:\s+30 ACU estimate/);
+  });
+
+  it('parseCommand accepts a revise command as it is', () => {
+    const revise = {
+      action: 'revise',
+      edits: [{ itemId: 'it_1', slot: 'description', expectedRevisionId: 'rev_1', fields: { text: 'a fox at dusk' } }],
+      expectedControlRevision: 3,
+      preview: true,
+    };
+    expect(parseCommand(JSON.stringify(revise))).toEqual(revise);
+  });
+
+  it('formatWorkspace shows named results and the revised run when there is no assembly', () => {
+    const out = formatWorkspace({
+      ...workspace,
+      revisionOfRunId: 'or_0',
+      assembly: null,
+      plan: null,
+      results: [
+        { key: 'cover', label: 'Cover', stage: 'image', kind: 'image', current: true, revisionId: 'rev_9', asset: null, value: null },
+        { key: 'notes', label: 'Notes', stage: 'notes', kind: 'json', current: false, revisionId: 'rev_8', asset: null, value: {} },
+        { key: 'pack', label: 'Pack', stage: 'pack', kind: 'file', current: false, revisionId: null, asset: null, value: null },
+      ],
+    } as never);
+    expect(out).toMatch(/Revises:\s+or_0/);
+    expect(out).not.toMatch(/Assembly:/);
+    expect(out).toMatch(/Cover \(cover\)\s+image\s+current/);
+    expect(out).toMatch(/Notes \(notes\)\s+json\s+out of date/);
+    expect(out).toMatch(/Pack \(pack\)\s+file\s+not produced/);
+  });
+
+  it('formatRun shows the run a revision revises and that a finished run is revisable', () => {
+    expect(formatRun({ ...doneRun, interactive: true, revisionOfRunId: 'or_0' } as never)).toMatch(/Revises:\s+or_0/);
+    expect(formatRun({ ...doneRun, interactive: true, revisable: true } as never)).toMatch(/whizzy outcomes revise or_1/);
+    expect(formatRun(doneRun as never)).not.toMatch(/Revis/);
+  });
+
+  describe('revise', () => {
+    const revision = {
+      outcomeRun: {
+        id: 'or_2',
+        status: 'RUNNING',
+        outcomeSlug: 'interactive-five-shot-story',
+        outcomeVersion: '3',
+        interactive: true,
+        revisionOfRunId: 'or_1',
+        startedAt: '2026-12-15T00:00:00.000Z',
+      },
+      statusUrl: '/v1/outcomes/runs/or_2',
+      workspace,
+    };
+
+    it('opens a revision through the SDK and prints the new run and the workspace hint', async () => {
+      mockOutcomes.createRevision.mockResolvedValue(revision);
+      await makeOutcomesCommand(auth).parseAsync(['revise', 'or_1'], { from: 'user' });
+      expect(mockOutcomes.createRevision).toHaveBeenCalledWith('or_1');
+      const printed = log.mock.calls[0][0] as string;
+      expect(printed).toBe(formatRevision(revision as never));
+      expect(printed).toMatch(/Run:\s+or_2/);
+      expect(printed).toMatch(/Revises:\s+or_1/);
+      expect(printed).toMatch(/whizzy outcomes workspace or_2/);
+    });
+
+    it('--json prints the whole response', async () => {
+      mockOutcomes.createRevision.mockResolvedValue(revision);
+      await makeOutcomesCommand(auth).parseAsync(['revise', 'or_1', '--json'], { from: 'user' });
+      expect(JSON.parse(log.mock.calls[0][0])).toEqual(revision);
+    });
+
+    it('prints the code on NOT_REVISABLE and exits 1', async () => {
+      mockOutcomes.createRevision.mockRejectedValue(
+        Object.assign(new Error('Only a finished run can be revised.'), { code: 'NOT_REVISABLE' })
+      );
+      await makeOutcomesCommand(auth).parseAsync(['revise', 'or_1'], { from: 'user' });
+      expect(err.mock.calls.flat().join(' ')).toMatch(/NOT_REVISABLE: Only a finished run/);
+      expect(exit).toHaveBeenCalledWith(1);
+    });
   });
 
   it('run --execution-policy review passes it to the SDK', async () => {

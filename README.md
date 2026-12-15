@@ -240,11 +240,36 @@ whizzy outcomes command <runId> --json '{"action":"pause","expectedControlRevisi
 
 - `--json` takes one `InteractiveCommand` (`@whizurai/types`): `apply_edit`,
   `choose_version`, `generate`, `regenerate_item`, `regenerate_plan`,
-  `replace_plan`, `finish_remaining`, `pause`, `cancel`, `retry`.
+  `replace_plan`, `finish_remaining`, `revise`, `pause`, `cancel`, `retry`.
 - A `clientActionId` is generated unless you pass `--client-action-id`
   (previews send none). Reusing your own key replays the original result.
 - A stale command (409 `STATE_CHANGED` and friends) prints the code and the
   current control revision; re-read the workspace and send it again.
+
+##### Revise a finished result
+
+A finished (`SUCCEEDED`) interactive run is revised in a revision run. `status`
+shows `Revisable: yes` when it can be.
+
+```bash
+# Open a revision (or get the one already open): prints the new run id
+whizzy outcomes revise <runId>             # --json for {"outcomeRun": ..., "statusUrl": ..., "workspace": ...}
+whizzy outcomes workspace <revisionRunId>
+
+# Preview the edits: writes nothing; result.preview is the plan (affected, retained, work, estimateAcu)
+whizzy outcomes command <revisionRunId> --json '{"action":"revise","expectedControlRevision":3,"preview":true,"edits":[{"itemId":"<itemId>","slot":"description","expectedRevisionId":"<revisionId>","fields":{"<field>":"<new value>"}}]}'
+
+# Apply them and authorize exactly that work, within a cap
+whizzy outcomes command <revisionRunId> --json '{"action":"revise","expectedControlRevision":3,"budgetAcu":40,"edits":[...]}'
+```
+
+- `revise` takes 1 to 50 edits, at most one per slot. A run input is
+  `"itemId":""`, `"slot":"input:<fieldKey>"`, `"fields":{"value":"..."}`.
+- `revise <runId>` is 409 `NOT_REVISABLE` for a run that has not succeeded and
+  404 `not_available` where revisions are not enabled.
+- `status` and `workspace` show `Revises: <runId>` on a revision run. A workspace
+  that returns named results instead of one assembled video lists them under
+  `Results:`.
 
 
 ```bash
