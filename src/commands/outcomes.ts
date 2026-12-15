@@ -11,6 +11,7 @@
  *   whizzy outcomes assets <runId> [--json]
  *   whizzy outcomes workspace <runId> [--json]                  (interactive runs)
  *   whizzy outcomes command <runId> --json '<command>' [--client-action-id k]
+ *   whizzy outcomes revise <runId> [--json]                     (open a revision of a finished interactive run)
  *
  * Talks to the platform through @whizurai/sdk-js (`client.outcomes`).
  */
@@ -27,6 +28,7 @@ import type {
   OutcomeRun,
   OutcomeRunAsset,
   OutcomeRunHandle,
+  OutcomeRunRevisionResponse,
   OutcomeRunQuote,
 } from '@whizurai/sdk-js';
 import { AuthManager } from '../auth';
@@ -100,6 +102,8 @@ export function formatRun(r: OutcomeRun): string {
     `Outcome:   ${r.outcomeSlug} v${r.outcomeVersion}${r.variantSlug ? ` (${r.variantSlug})` : ''}`,
     `Status:    ${r.status}`,
     ...(r.interactive ? [`Mode:      interactive (whizzy outcomes workspace ${r.id})`] : []),
+    ...(r.revisionOfRunId ? [`Revises:   ${r.revisionOfRunId}`] : []),
+    ...(r.revisable ? [`Revisable: yes (whizzy outcomes revise ${r.id})`] : []),
     `Started:   ${r.startedAt}`,
     `Completed: ${r.completedAt ?? '-'}`,
     `ACU:       ${r.acuConsumed ?? '-'} used (est. ${r.estimatedACU ?? 'unknown'})`,
@@ -138,6 +142,18 @@ export function parseCommand(raw: string): InteractiveCommand {
   return parsed as InteractiveCommand;
 }
 
+/** The revision run `revise` opened (or found already open; the body does not say which). */
+export function formatRevision(r: OutcomeRunRevisionResponse): string {
+  const run = r.outcomeRun;
+  return [
+    `Run:       ${run.id}`,
+    `Revises:   ${run.revisionOfRunId}`,
+    `Outcome:   ${run.outcomeSlug} v${run.outcomeVersion}`,
+    `Status:    ${run.status}`,
+    `Workspace: whizzy outcomes workspace ${run.id}`,
+  ].join('\n');
+}
+
 function slotLine(name: string, slot: InteractiveSlotView): string {
   const chosen = slot.chosen ? ` v${slot.chosen.number}${slot.chosen.current ? '' : ' (out of date)'}` : '';
   const next = slot.next && !slot.next.enabled && slot.next.reason ? ` — ${slot.next.reason}` : '';
@@ -147,6 +163,7 @@ function slotLine(name: string, slot: InteractiveSlotView): string {
 export function formatWorkspace(w: InteractiveWorkspace): string {
   const lines = [
     `Run:       ${w.runId}`,
+    ...(w.revisionOfRunId ? [`Revises:   ${w.revisionOfRunId}`] : []),
     `Status:    ${w.status}${w.paused ? ' (paused)' : ''} · ${w.mode}`,
     `Summary:   ${w.summary}`,
     `Revision:  control ${w.controlRevision}, manifest ${w.manifestRevision}`,
@@ -158,8 +175,16 @@ export function formatWorkspace(w: InteractiveWorkspace): string {
     lines.push(slotLine('description', item.description));
     for (const stage of item.stages) lines.push(slotLine(stage.slot, stage));
   }
-  lines.push(`Assembly:  ${w.assembly.status} · ${w.assembly.readyCount}/${w.assembly.requiredCount} ready` +
-    (w.assembly.blocker ? ` — ${w.assembly.blocker}` : ''));
+  if (w.assembly) {
+    lines.push(`Assembly:  ${w.assembly.status} · ${w.assembly.readyCount}/${w.assembly.requiredCount} ready` +
+      (w.assembly.blocker ? ` — ${w.assembly.blocker}` : ''));
+  }
+  if (w.results?.length) {
+    lines.push('Results:');
+    for (const r of w.results) {
+      lines.push(`    ${r.label} (${r.key})  ${r.kind}  ${r.revisionId ? (r.current ? 'current' : 'out of date') : 'not produced'}`);
+    }
+  }
   if (w.finishRemaining) {
     lines.push(`Finish:    ${w.finishRemaining.enabled ? `${w.finishRemaining.estimateAcu} ACU estimate` : w.finishRemaining.reason ?? 'unavailable'}`);
   }
@@ -357,7 +382,7 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
 
   cmd
     .command('command <runId>')
-    .description('Send one interactive command (edit, choose, generate, finish, pause, cancel, retry); prints {result, workspace}')
+    .description('Send one interactive command (edit, choose, generate, finish, revise, pause, cancel, retry); prints {result, workspace}')
     .requiredOption('--json <command>', `The command as JSON, e.g. '{"action":"pause"}'`)
     .option('--client-action-id <key>', 'Idempotency key; generated when omitted (previews take none). Reuse it to replay safely')
     .action(async (runId: string, opts: { json: string; clientActionId?: string }) => {
@@ -367,6 +392,19 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
           clientActionId: opts.clientActionId,
         });
         console.log(JSON.stringify(response, null, 2));
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  cmd
+    .command('revise <runId>')
+    .description('Open a revision of a finished interactive run (or return the one already open); change it with `command` and a `revise` action')
+    .option('--json', 'Output raw JSON')
+    .action(async (runId: string, opts: { json?: boolean }) => {
+      try {
+        const revision = await makeClient(authManager).outcomes.createRevision(runId);
+        console.log(opts.json ? JSON.stringify(revision, null, 2) : formatRevision(revision));
       } catch (err) {
         fail(err);
       }
