@@ -201,6 +201,10 @@ whizzy outcomes draft update <draftId> --expected-revision 1 --file change.json
 whizzy outcomes draft publish <draftId> --expected-revision 2   # prints the version to pin
 whizzy outcomes draft new-version product-shot      # a draft of a published outcome's next version
 
+# Or start from a description: an operation plans the draft; nothing is published or run
+whizzy outcomes draft generate "A poster from a product photo and a headline" --wait
+whizzy outcomes operation <operationId> --wait       # the same operation, read later
+
 # Start a run and wait for it: prints status changes, then the result and assets.
 # Exits 1 if the run FAILED or was CANCELLED.
 whizzy outcomes run product-shot --input prompt="a red bicycle" --input n=2 --wait
@@ -224,6 +228,8 @@ whizzy outcomes status <runId>
 whizzy outcomes assets <runId>
 ```
 
+- `draft generate` prints the draft it made, whether it can be published, and what stops it.
+  Without `--wait` it prints the operation id and returns at once. It exits 1 when planning failed.
 - `draft update` and `draft publish` need `--expected-revision`, the revision you last read. If
   the draft has changed since, nothing is written and the command prints the current revision.
   The key needs the `outcomes.write` scope, and `outcomes.publish` to publish.

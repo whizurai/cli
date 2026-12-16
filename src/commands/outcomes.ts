@@ -10,6 +10,8 @@
  *   whizzy outcomes draft update <id> --expected-revision n --file change.json [--json]
  *   whizzy outcomes draft publish <id> --expected-revision n [--json]
  *   whizzy outcomes draft new-version <slug> [--json]
+ *   whizzy outcomes draft generate "<description>" [--idempotency-key k] [--wait [--interval ms] [--timeout ms]] [--json]
+ *   whizzy outcomes operation <operationId> [--wait [--interval ms] [--timeout ms]] [--json]
  *   whizzy outcomes run <slug> --input prompt="a red bicycle" [--input n=2] [--inputs-json inputs.json]
  *                              [--file pledge_lines=lines.csv] [--variant v] [--idempotency-key k] [--app-id a]
  *                              [--execution-policy automatic|review]
@@ -36,6 +38,7 @@ import type {
   OutcomeDraft,
   OutcomeDraftIssue,
   OutcomeDraftValidation,
+  OutcomeOperation,
   OutcomeExecutionPolicy,
   OutcomeRun,
   OutcomeRunAsset,
@@ -143,6 +146,45 @@ function issueLine(i: OutcomeDraftIssue): string {
 export function formatValidation(v: OutcomeDraftValidation): string {
   if (v.publishable) return `${chalk.green('Publishable')} at revision ${v.revision}`;
   return [`${chalk.red('Not publishable')} at revision ${v.revision}`, ...v.issues.map(issueLine)].join('\n');
+}
+
+export function formatOperation(o: OutcomeOperation): string {
+  const head = `Operation ${o.id}  ${o.status}`;
+  if (o.status === 'succeeded' && o.result) {
+    const d = o.result.draft;
+    return [
+      head,
+      `Draft ${d.id}  ${chalk.bold(d.slug)}  revision ${d.revision}  ${d.publishable ? chalk.green('publishable') : chalk.red('not publishable')}`,
+      ...o.result.problems.map((p) => `  ${chalk.yellow('-')} ${p}`),
+      ...(o.result.missing ? [`No capability for: ${o.result.missing}`] : []),
+      d.publishable
+        ? `Publish it: whizzy outcomes draft publish ${d.id} --expected-revision ${d.revision}`
+        : `Read it: whizzy outcomes draft get ${d.id} --json`,
+    ].join('\n');
+  }
+  if (o.error) return `${head}\n${chalk.red(o.error.code)}  ${o.error.message}`;
+  return `${head}\nCheck again: whizzy outcomes operation ${o.id} --wait`;
+}
+
+interface WaitOpts {
+  json?: boolean;
+  wait?: boolean;
+  interval?: string;
+  timeout?: string;
+}
+
+/** Print an operation, waiting for it first when asked. Exits 1 when it did not succeed. */
+async function showOperation(client: WhizuraiClient, operation: OutcomeOperation, opts: WaitOpts): Promise<void> {
+  const finished = ['succeeded', 'failed', 'cancelled'].includes(operation.status);
+  const shown =
+    opts.wait && !finished
+      ? await client.outcomes.waitForOperation(operation.id, {
+          ...(opts.interval ? { interval: Number(opts.interval) } : {}),
+          ...(opts.timeout ? { timeout: Number(opts.timeout) } : {}),
+        })
+      : operation;
+  console.log(opts.json ? JSON.stringify({ operation: shown }, null, 2) : formatOperation(shown));
+  if (shown.status === 'failed' || shown.status === 'cancelled') process.exit(1);
 }
 
 /** A JSON object from a file, or from stdin for `-`. */
@@ -561,6 +603,22 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
       }
     });
 
+  cmd
+    .command('operation <operationId>')
+    .description('Show an operation started by `outcomes draft generate`')
+    .option('--wait', 'Wait for the operation to finish')
+    .option('--interval <ms>', 'Polling interval with --wait (default 3000)')
+    .option('--timeout <ms>', 'Give up waiting after this long (default 300000)')
+    .option('--json', 'Output raw JSON')
+    .action(async (operationId: string, opts: WaitOpts) => {
+      try {
+        const client = makeClient(authManager);
+        await showOperation(client, await client.outcomes.getOperation(operationId), opts);
+      } catch (err) {
+        fail(err);
+      }
+    });
+
   const draft = cmd.command('draft').description('Create, check and publish an outcome draft');
   type Json = { json?: boolean };
   const show = (d: OutcomeDraft, opts: Json) => console.log(opts.json ? JSON.stringify({ draft: d }, null, 2) : formatDraft(d));
@@ -653,6 +711,27 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
             ? JSON.stringify({ published }, null, 2)
             : `${chalk.green('Published')} ${chalk.bold(published.slug)} ${published.version}\nRun it: whizzy outcomes run ${published.slug} --outcome-version ${published.version}`,
         );
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  draft
+    .command('generate <description>')
+    .description('Plan a draft from a description; starts an operation, publishes and runs nothing')
+    .option('--idempotency-key <key>', 'Makes a retry return the operation the first call started')
+    .option('--wait', 'Wait for the operation to finish')
+    .option('--interval <ms>', 'Polling interval with --wait (default 3000)')
+    .option('--timeout <ms>', 'Give up waiting after this long (default 300000); the operation keeps going')
+    .option('--json', 'Output raw JSON')
+    .action(async (description: string, opts: WaitOpts & { idempotencyKey?: string }) => {
+      try {
+        const client = makeClient(authManager);
+        const started = await client.outcomes.generateDraft({
+          description,
+          ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+        });
+        await showOperation(client, started.operation, opts);
       } catch (err) {
         fail(err);
       }

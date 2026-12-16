@@ -16,6 +16,9 @@ const mockOutcomes = {
   validateDraft: jest.fn(),
   publishDraft: jest.fn(),
   draftNextVersion: jest.fn(),
+  generateDraft: jest.fn(),
+  getOperation: jest.fn(),
+  waitForOperation: jest.fn(),
   list: jest.fn(),
   get: jest.fn(),
   versions: jest.fn(),
@@ -47,6 +50,7 @@ import {
   formatQuote,
   formatWorkspace,
   formatRevision,
+  formatOperation,
   parseCommand,
   parseExecutionPolicy,
   makeOutcomesCommand,
@@ -549,5 +553,49 @@ describe('interactive runs', () => {
     expect(printed).toMatch(/STATE_CHANGED: Refresh\./);
     expect(printed).toMatch(/control revision: 4/);
     expect(exit).toHaveBeenCalledWith(1);
+  });
+});
+
+describe('outcomes draft generate', () => {
+  const pending = { id: 'op1', kind: 'outcome_draft_generation' as const, status: 'pending' as const, createdAt: '2026-12-16T00:00:00.000Z' };
+  const done = {
+    ...pending,
+    status: 'succeeded' as const,
+    result: { draft: { id: 'd1', slug: 'poster', revision: 1, publishable: false }, problems: ['The result is not connected.'], missing: 'video' },
+  };
+
+  it('formatOperation shows the draft, what stops a publish and what is missing', () => {
+    const text = formatOperation(done);
+    expect(text).toContain('Draft d1');
+    expect(text).toContain('not publishable');
+    expect(text).toContain('The result is not connected.');
+    expect(text).toContain('No capability for: video');
+    expect(formatOperation(pending)).toContain('whizzy outcomes operation op1 --wait');
+    expect(formatOperation({ ...pending, status: 'failed', error: { code: 'PLANNING_FAILED', message: 'No plan.' } })).toContain('No plan.');
+  });
+
+  it('generate --wait starts the operation, waits and prints the draft', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    mockOutcomes.generateDraft.mockResolvedValue({ operationId: 'op1', statusUrl: '/v1/operations/op1', operation: pending });
+    mockOutcomes.waitForOperation.mockResolvedValue(done);
+    await makeOutcomesCommand(auth).parseAsync(
+      ['draft', 'generate', 'A poster from a product photo', '--idempotency-key', 'k-12345678', '--wait', '--timeout', '1000'],
+      { from: 'user' },
+    );
+    expect(mockOutcomes.generateDraft).toHaveBeenCalledWith({ description: 'A poster from a product photo', idempotencyKey: 'k-12345678' });
+    expect(mockOutcomes.waitForOperation).toHaveBeenCalledWith('op1', { timeout: 1000 });
+    expect(log.mock.calls[log.mock.calls.length - 1][0]).toContain('Draft d1');
+    log.mockRestore();
+  });
+
+  it('operation --json prints the operation without waiting', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    mockOutcomes.waitForOperation.mockClear();
+    mockOutcomes.getOperation.mockResolvedValue(pending);
+    await makeOutcomesCommand(auth).parseAsync(['operation', 'op1', '--json'], { from: 'user' });
+    expect(mockOutcomes.getOperation).toHaveBeenCalledWith('op1');
+    expect(mockOutcomes.waitForOperation).not.toHaveBeenCalled();
+    expect(JSON.parse(log.mock.calls[log.mock.calls.length - 1][0])).toEqual({ operation: pending });
+    log.mockRestore();
   });
 });
