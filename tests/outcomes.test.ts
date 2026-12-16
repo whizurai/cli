@@ -556,6 +556,15 @@ describe('interactive runs', () => {
   });
 });
 
+describe('what a run delivered', () => {
+  it('formatRun says how many declared results the run has and which are missing', () => {
+    const run = { ...doneRun, outputContract: { status: 'partial' as const, declared: ['summary', 'document'], produced: ['summary'], missing: ['document'] } };
+    expect(formatRun(run as never)).toContain('Results:   1 of 2 declared, missing document');
+    expect(formatRun({ ...doneRun, outputContract: { status: 'undeclared', declared: [], produced: [], missing: [] } } as never)).not.toContain('Results:');
+    expect(formatRun(doneRun as never)).not.toContain('Results:');
+  });
+});
+
 describe('outcomes draft generate', () => {
   const pending = { id: 'op1', kind: 'outcome_draft_generation' as const, status: 'pending' as const, createdAt: '2026-12-16T00:00:00.000Z' };
   const done = {

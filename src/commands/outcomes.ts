@@ -237,6 +237,10 @@ export function formatRun(r: OutcomeRun): string {
     `ACU:       ${r.acuConsumed ?? '-'} used (est. ${r.estimatedACU ?? 'unknown'})`,
   ];
   if (r.errorCode || r.errorMessage) lines.push(`Error:     ${r.errorCode ?? ''} ${r.errorMessage ?? ''}`.trimEnd());
+  const contract = r.outputContract;
+  if (contract && contract.status !== 'undeclared') {
+    lines.push(`Results:   ${contract.produced.length} of ${contract.declared.length} declared${contract.missing.length ? `, missing ${contract.missing.join(', ')}` : ''}`);
+  }
   if (r.result) lines.push('Result:', JSON.stringify(r.result, null, 2));
   return lines.join('\n');
 }
