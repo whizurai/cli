@@ -2,11 +2,14 @@
  * whizzy outcomes — run a published outcome by slug, check a run, list its assets.
  *
  * Usage:
+ *   whizzy outcomes list [--marketplace] [--search text] [--limit n] [--cursor c] [--json]
+ *   whizzy outcomes get <slug> [--outcome-version v2] [--json]  (inputs a run takes, results it returns)
+ *   whizzy outcomes versions <slug> [--json]
  *   whizzy outcomes run <slug> --input prompt="a red bicycle" [--input n=2] [--inputs-json inputs.json]
  *                              [--file pledge_lines=lines.csv] [--variant v] [--idempotency-key k] [--app-id a]
  *                              [--execution-policy automatic|review]
  *                              [--wait [--interval ms] [--timeout ms]] [--json]
- *   whizzy outcomes quote <slug> [--input k=v] [--inputs-json f] [--variant v] [--app-id a] [--json]
+ *   whizzy outcomes quote <slug> [--input k=v] [--inputs-json f] [--variant v] [--outcome-version v2] [--app-id a] [--json]
  *   whizzy outcomes status <runId> [--json]
  *   whizzy outcomes assets <runId> [--json]
  *   whizzy outcomes workspace <runId> [--json]                  (interactive runs)
@@ -24,12 +27,15 @@ import type {
   InteractiveCommand,
   InteractiveSlotView,
   InteractiveWorkspace,
+  OutcomeDetail,
   OutcomeExecutionPolicy,
   OutcomeRun,
   OutcomeRunAsset,
   OutcomeRunHandle,
   OutcomeRunRevisionResponse,
   OutcomeRunQuote,
+  OutcomeSummary,
+  OutcomeVersionSummary,
 } from '@whizurai/sdk-js';
 import { AuthManager } from '../auth';
 import { uploadInputs } from './files';
@@ -74,6 +80,41 @@ export function isTerminal(run: Pick<OutcomeRun, 'status'>): boolean {
   return TERMINAL_OUTCOME_RUN_STATUSES.includes(run.status);
 }
 
+export function formatOutcomeList(outcomes: OutcomeSummary[], nextCursor: string | null): string {
+  if (outcomes.length === 0) return chalk.dim('No published outcomes.');
+  const lines = outcomes.map((o) => {
+    const version = o.latestVersion ? ` ${o.latestVersion}` : '';
+    const owner = o.owned ? '' : chalk.dim(' (marketplace)');
+    const tagline = o.tagline ? chalk.dim(`  ${o.tagline}`) : '';
+    return `${chalk.bold(o.slug)}${version}${owner}  ${o.name}${tagline}`;
+  });
+  if (nextCursor) lines.push(chalk.dim(`More: --cursor ${nextCursor}`));
+  return lines.join('\n');
+}
+
+export function formatOutcome(o: OutcomeDetail): string {
+  const lines = [`${chalk.bold(o.slug)} ${o.version}  ${o.name}`];
+  if (o.latestVersion && o.latestVersion !== o.version) lines.push(chalk.dim(`Latest published: ${o.latestVersion}`));
+  if (o.tagline) lines.push(o.tagline);
+  if (o.estimatedACU !== null) lines.push(`Author's estimate: ${o.estimatedACU} ACU (ask for a quote for the price of a run)`);
+  lines.push('', 'Inputs:');
+  if (o.inputs.fields.length === 0) lines.push(chalk.dim('  none'));
+  for (const f of o.inputs.fields) {
+    const required = f.required ? ' required' : '';
+    lines.push(`  ${f.fieldKey}  ${chalk.dim(`${f.type ?? 'value'}${required}`)}${f.label ? `  ${f.label}` : ''}`);
+  }
+  lines.push('', 'Results:');
+  if (o.results.length === 0) lines.push(chalk.dim('  none declared'));
+  for (const r of o.results) lines.push(`  ${r.key}  ${r.label}`);
+  if (o.variants.length > 0) lines.push('', `Variants: ${o.variants.map((v) => v.slug).join(', ')}`);
+  return lines.join('\n');
+}
+
+export function formatVersions(versions: OutcomeVersionSummary[]): string {
+  if (versions.length === 0) return chalk.dim('No published versions.');
+  return versions.map((v, i) => `${chalk.bold(v.version)}  ${v.publishedAt}${i === 0 ? chalk.dim('  latest') : ''}`).join('\n');
+}
+
 export function formatHandle(h: OutcomeRunHandle): string {
   return [
     `Run:      ${h.id}`,
@@ -87,7 +128,7 @@ export function formatHandle(h: OutcomeRunHandle): string {
 /** A quote: what the run would hold, the balance it would hold it from, and whether it starts now. */
 export function formatQuote(slug: string, q: OutcomeRunQuote): string {
   const lines = [
-    `Outcome:   ${slug}`,
+    `Outcome:   ${slug}${q.outcomeVersion ? ` ${q.outcomeVersion}` : ''}`,
     `Est. ACU:  ${q.source === 'unquoted' ? 'cannot be priced' : `${q.estimatedACU} (${q.source})`}`,
     `Balance:   ${q.unlimited ? 'unlimited' : q.availableACU === null ? 'not funded' : `${q.availableACU} ACU available`}`,
     `Can start: ${q.canStart ? 'yes' : 'no'}`,
@@ -219,12 +260,66 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
   const cmd = new Command('outcomes').description('Run published outcomes and read their results');
 
   cmd
+    .command('list')
+    .description("List published outcomes: your organization's, or the marketplace's with --marketplace")
+    .option('--marketplace', 'List marketplace outcomes instead of your own')
+    .option('--search <text>', 'Match on name, tagline and description')
+    .option('--limit <n>', 'Page size, 1-100 (default 20)')
+    .option('--cursor <cursor>', 'Next page: the cursor the previous page printed')
+    .option('--json', 'Output raw JSON')
+    .action(async (opts: { marketplace?: boolean; search?: string; limit?: string; cursor?: string; json?: boolean }) => {
+      try {
+        const limit = opts.limit === undefined ? undefined : Number(opts.limit);
+        if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 100)) {
+          throw new Error('--limit must be a whole number from 1 to 100');
+        }
+        const page = await makeClient(authManager).outcomes.list({
+          ...(opts.marketplace ? { scope: 'marketplace' as const } : {}),
+          ...(opts.search ? { search: opts.search } : {}),
+          ...(limit !== undefined ? { limit } : {}),
+          ...(opts.cursor ? { cursor: opts.cursor } : {}),
+        });
+        console.log(opts.json ? JSON.stringify(page, null, 2) : formatOutcomeList(page.outcomes, page.nextCursor));
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  cmd
+    .command('get <slug>')
+    .description('Show a published outcome: the inputs a run takes and the results it returns')
+    .option('--outcome-version <label>', 'Exact published version to show, such as v2 (latest when omitted)')
+    .option('--json', 'Output raw JSON')
+    .action(async (slug: string, opts: { outcomeVersion?: string; json?: boolean }) => {
+      try {
+        const outcome = await makeClient(authManager).outcomes.get(slug, opts.outcomeVersion);
+        console.log(opts.json ? JSON.stringify({ outcome }, null, 2) : formatOutcome(outcome));
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  cmd
+    .command('versions <slug>')
+    .description("List an outcome's published versions, newest first")
+    .option('--json', 'Output raw JSON')
+    .action(async (slug: string, opts: { json?: boolean }) => {
+      try {
+        const versions = await makeClient(authManager).outcomes.versions(slug);
+        console.log(opts.json ? JSON.stringify({ versions }, null, 2) : formatVersions(versions));
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  cmd
     .command('run <slug>')
     .description('Start a run of a published outcome')
     .option('-i, --input <key=value>', 'Input field (repeatable; value parsed as JSON when it parses)', collect, [])
     .option('-f, --file <key=path>', 'File input: uploads the file (repeat a key for a list)', collect, [])
     .option('--inputs-json <file>', 'JSON object of inputs (each --input overrides a key)')
     .option('--variant <slug>', 'Variant to run (default variant when omitted)')
+    .option('--outcome-version <label>', 'Exact published version to run, such as v3 (latest when omitted)')
     .option('--idempotency-key <key>', 'Replays the same run for the same key and inputs')
     .option('--app-id <id>', "App to bill (defaults to the API key's app)")
     .option('--execution-policy <policy>', '`review` authorizes only the first step (interactive outcomes); `automatic` runs it all')
@@ -237,6 +332,7 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
       file: string[];
       inputsJson?: string;
       variant?: string;
+      outcomeVersion?: string;
       idempotencyKey?: string;
       appId?: string;
       executionPolicy?: string;
@@ -254,6 +350,7 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
           variant: opts.variant,
           idempotencyKey: opts.idempotencyKey,
           appId: opts.appId,
+          ...(opts.outcomeVersion && { outcomeVersion: opts.outcomeVersion }),
           ...(executionPolicy && { executionPolicy }),
         });
         if (!opts.wait) {
@@ -289,12 +386,14 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
     .option('-i, --input <key=value>', 'Input field (repeatable; value parsed as JSON when it parses)', collect, [])
     .option('--inputs-json <file>', 'JSON object of inputs (each --input overrides a key)')
     .option('--variant <slug>', 'Variant to quote (default variant when omitted)')
+    .option('--outcome-version <label>', 'Exact published version to quote, such as v3 (latest when omitted)')
     .option('--app-id <id>', "App the run would belong to (defaults to the API key's app)")
     .option('--json', 'Output raw JSON')
     .action(async (slug: string, opts: {
       input: string[];
       inputsJson?: string;
       variant?: string;
+      outcomeVersion?: string;
       appId?: string;
       json?: boolean;
     }) => {
@@ -304,6 +403,7 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
           inputs,
           ...(opts.variant && { variant: opts.variant }),
           ...(opts.appId && { appId: opts.appId }),
+          ...(opts.outcomeVersion && { outcomeVersion: opts.outcomeVersion }),
         });
         console.log(opts.json ? JSON.stringify({ quote }, null, 2) : formatQuote(slug, quote));
       } catch (err) {

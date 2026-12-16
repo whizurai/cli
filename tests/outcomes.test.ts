@@ -8,6 +8,9 @@ import os from 'os';
 import path from 'path';
 
 const mockOutcomes = {
+  list: jest.fn(),
+  get: jest.fn(),
+  versions: jest.fn(),
   run: jest.fn(),
   quote: jest.fn(),
   getRun: jest.fn(),
@@ -255,6 +258,66 @@ describe('whizzy outcomes quote', () => {
     });
     expect(JSON.parse(log.mock.calls[0][0])).toEqual({ quote });
     expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('list, get and versions read the catalog through the SDK', async () => {
+    const summary = {
+      slug: 'product-shot',
+      name: 'Product shot',
+      tagline: 'A studio photo',
+      description: null,
+      category: null,
+      tags: [],
+      visibility: 'private' as const,
+      owned: true,
+      latestVersion: 'v2',
+      publishedAt: '2026-12-01T00:00:00.000Z',
+      estimatedACU: 3,
+    };
+    mockOutcomes.list.mockResolvedValue({ outcomes: [summary], nextCursor: 'c1' });
+    await makeOutcomesCommand(auth).parseAsync(['list', '--marketplace', '--search', 'shot', '--limit', '5'], { from: 'user' });
+    expect(mockOutcomes.list).toHaveBeenCalledWith({ scope: 'marketplace', search: 'shot', limit: 5 });
+    expect(log.mock.calls[0][0]).toContain('product-shot');
+    expect(log.mock.calls[0][0]).toContain('--cursor c1');
+
+    const detail = {
+      ...summary,
+      version: 'v1',
+      longDescription: null,
+      estimatedDuration: null,
+      inputs: { fields: [{ fieldKey: 'prompt', type: 'text', required: true }], satisfied: [], executionValues: {} },
+      results: [{ key: 'image', label: 'Image' }],
+      variants: [{ slug: 'square' }],
+    };
+    mockOutcomes.get.mockResolvedValue(detail);
+    await makeOutcomesCommand(auth).parseAsync(['get', 'product-shot', '--outcome-version', 'v1'], { from: 'user' });
+    expect(mockOutcomes.get).toHaveBeenCalledWith('product-shot', 'v1');
+    const shown = log.mock.calls[1][0] as string;
+    expect(shown).toContain('prompt');
+    expect(shown).toContain('required');
+    expect(shown).toContain('Latest published: v2');
+    expect(shown).toContain('image');
+
+    mockOutcomes.versions.mockResolvedValue([{ version: 'v2', publishedAt: '2026-12-01T00:00:00.000Z' }]);
+    await makeOutcomesCommand(auth).parseAsync(['versions', 'product-shot', '--json'], { from: 'user' });
+    expect(JSON.parse(log.mock.calls[2][0])).toEqual({ versions: [{ version: 'v2', publishedAt: '2026-12-01T00:00:00.000Z' }] });
+  });
+
+  it('list refuses a limit outside 1 to 100 before calling the API', async () => {
+    await makeOutcomesCommand(auth).parseAsync(['list', '--limit', '0'], { from: 'user' });
+    expect(mockOutcomes.list).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('--outcome-version pins the version on quote and on run', async () => {
+    mockOutcomes.quote.mockResolvedValue({ ...quote, outcomeVersion: 'v2' });
+    await makeOutcomesCommand(auth).parseAsync(['quote', 'product-shot', '--outcome-version', 'v2'], { from: 'user' });
+    expect(mockOutcomes.quote).toHaveBeenCalledWith('product-shot', { inputs: {}, outcomeVersion: 'v2' });
+    expect(log.mock.calls[0][0]).toContain('product-shot v2');
+
+    mockOutcomes.run.mockResolvedValue({ id: 'or_1', status: 'PENDING', outcomeVersion: 'v2', statusUrl: '/v1/outcomes/runs/or_1' });
+    await makeOutcomesCommand(auth).parseAsync(['run', 'product-shot', '--outcome-version', 'v2', '--json'], { from: 'user' });
+    expect(mockOutcomes.run.mock.calls[0][2]).toMatchObject({ outcomeVersion: 'v2' });
   });
 
   it('sends only inputs when nothing else is given', async () => {

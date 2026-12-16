@@ -187,6 +187,13 @@ whizzy automations budget 20
 ### `whizzy outcomes` — run a published outcome and get its result
 
 ```bash
+# Find an outcome and see what a run of it takes and returns
+whizzy outcomes list                       # your organization's; --marketplace for the marketplace
+whizzy outcomes list --search poster --limit 5
+whizzy outcomes get product-shot           # inputs (the keys for --input) and declared results
+whizzy outcomes versions product-shot      # published versions, newest first
+whizzy outcomes get product-shot --outcome-version v2
+
 # Start a run and wait for it: prints status changes, then the result and assets.
 # Exits 1 if the run FAILED or was CANCELLED.
 whizzy outcomes run product-shot --input prompt="a red bicycle" --input n=2 --wait
@@ -202,6 +209,7 @@ whizzy outcomes run multiwave-pledge-packing-manifest -f pledge_lines=lines.csv 
 
 # What a run would hold from the balance and whether it would start now; starts nothing.
 # Inputs may be incomplete; same --input/--inputs-json/--variant/--app-id as run.
+# --outcome-version v2 on run or quote pins an exact published version (latest when omitted).
 whizzy outcomes quote product-shot -i prompt="a red bicycle"   # --json for {"quote": {...}}
 
 # A run started elsewhere
