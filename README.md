@@ -194,6 +194,13 @@ whizzy outcomes get product-shot           # inputs (the keys for --input) and d
 whizzy outcomes versions product-shot      # published versions, newest first
 whizzy outcomes get product-shot --outcome-version v2
 
+# Author an outcome: a draft from a JSON file, checked, then published as a version
+whizzy outcomes draft create --file draft.json      # { "name", "composition": { "steps", "fields", "results" } }
+whizzy outcomes draft validate <draftId>            # lists what stops a publish; exits 1 if anything does
+whizzy outcomes draft update <draftId> --expected-revision 1 --file change.json
+whizzy outcomes draft publish <draftId> --expected-revision 2   # prints the version to pin
+whizzy outcomes draft new-version product-shot      # a draft of a published outcome's next version
+
 # Start a run and wait for it: prints status changes, then the result and assets.
 # Exits 1 if the run FAILED or was CANCELLED.
 whizzy outcomes run product-shot --input prompt="a red bicycle" --input n=2 --wait
@@ -217,6 +224,9 @@ whizzy outcomes status <runId>
 whizzy outcomes assets <runId>
 ```
 
+- `draft update` and `draft publish` need `--expected-revision`, the revision you last read. If
+  the draft has changed since, nothing is written and the command prints the current revision.
+  The key needs the `outcomes.write` scope, and `outcomes.publish` to publish.
 - `--input key=value` takes the outcome's unlocked `fieldKey`s. The value is
   parsed as JSON when it parses (`n=2` → 2, `hd=true` → true), else kept as a
   string; quote it to force a string (`zip='"02134"'`).

@@ -5,6 +5,11 @@
  *   whizzy outcomes list [--marketplace] [--search text] [--limit n] [--cursor c] [--json]
  *   whizzy outcomes get <slug> [--outcome-version v2] [--json]  (inputs a run takes, results it returns)
  *   whizzy outcomes versions <slug> [--json]
+ *   whizzy outcomes draft create --file draft.json [--json]     ({ name, slug?, composition, metadata? })
+ *   whizzy outcomes draft list|get <id>|validate <id>|delete <id> [--json]
+ *   whizzy outcomes draft update <id> --expected-revision n --file change.json [--json]
+ *   whizzy outcomes draft publish <id> --expected-revision n [--json]
+ *   whizzy outcomes draft new-version <slug> [--json]
  *   whizzy outcomes run <slug> --input prompt="a red bicycle" [--input n=2] [--inputs-json inputs.json]
  *                              [--file pledge_lines=lines.csv] [--variant v] [--idempotency-key k] [--app-id a]
  *                              [--execution-policy automatic|review]
@@ -28,6 +33,9 @@ import type {
   InteractiveSlotView,
   InteractiveWorkspace,
   OutcomeDetail,
+  OutcomeDraft,
+  OutcomeDraftIssue,
+  OutcomeDraftValidation,
   OutcomeExecutionPolicy,
   OutcomeRun,
   OutcomeRunAsset,
@@ -113,6 +121,43 @@ export function formatOutcome(o: OutcomeDetail): string {
 export function formatVersions(versions: OutcomeVersionSummary[]): string {
   if (versions.length === 0) return chalk.dim('No published versions.');
   return versions.map((v, i) => `${chalk.bold(v.version)}  ${v.publishedAt}${i === 0 ? chalk.dim('  latest') : ''}`).join('\n');
+}
+
+export function formatDraft(d: OutcomeDraft): string {
+  const lines = [`${chalk.bold(d.slug)} ${d.version}  ${d.name}  ${chalk.dim(`draft ${d.id}`)}`, `Revision: ${d.revision}`];
+  if (d.composition) {
+    lines.push(`Steps: ${d.composition.steps.map((s) => `${s.id} (${s.capabilityId})`).join(', ') || 'none'}`);
+    lines.push(`Fields: ${(d.composition.fields ?? []).map((f) => f.fieldKey).join(', ') || 'none'}`);
+    lines.push(`Results: ${(d.composition.results ?? []).map((r) => r.key).join(', ') || 'none'}`);
+  } else {
+    lines.push(chalk.dim('No composition stored (last written by the dashboard builder).'));
+  }
+  return lines.join('\n');
+}
+
+function issueLine(i: OutcomeDraftIssue): string {
+  const where = [i.stepId && `step ${i.stepId}`, i.inputKey && `input ${i.inputKey}`, i.resultKey && `result ${i.resultKey}`].filter(Boolean).join(', ');
+  return `  ${chalk.yellow(i.code)}  ${i.message}${where ? chalk.dim(`  (${where})`) : ''}`;
+}
+
+export function formatValidation(v: OutcomeDraftValidation): string {
+  if (v.publishable) return `${chalk.green('Publishable')} at revision ${v.revision}`;
+  return [`${chalk.red('Not publishable')} at revision ${v.revision}`, ...v.issues.map(issueLine)].join('\n');
+}
+
+/** A JSON object from a file, or from stdin for `-`. */
+export function readJsonObject(file: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(fs.readFileSync(file === '-' ? 0 : file, 'utf8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${file} must hold a JSON object`);
+  return parsed as Record<string, unknown>;
+}
+
+function parseRevision(value: string | undefined): number {
+  const n = Number(value);
+  if (value === undefined || !Number.isInteger(n) || n < 1) {
+    throw new Error('--expected-revision is required: the revision you last read (whizzy outcomes draft get <id>)');
+  }
+  return n;
 }
 
 export function formatHandle(h: OutcomeRunHandle): string {
@@ -244,13 +289,19 @@ function fail(err: unknown): never {
   const e = err as {
     message?: string;
     code?: string;
-    details?: { details?: { purchase?: { url?: string } }; workspace?: { controlRevision?: number } };
+    details?: {
+      details?: { purchase?: { url?: string }; currentRevision?: number; issues?: OutcomeDraftIssue[] };
+      workspace?: { controlRevision?: number };
+    };
   };
   console.error(chalk.red('Error:'), e?.code ? `${e.code}: ${e.message}` : e?.message ?? String(err));
   const purchase = e?.details?.details?.purchase?.url;
   if (purchase) console.error(`Add ACU: ${purchase}`);
   const control = e?.details?.workspace?.controlRevision;
   if (control !== undefined) console.error(`Current control revision: ${control} (whizzy outcomes workspace for the rest)`);
+  const current = e?.details?.details?.currentRevision;
+  if (current !== undefined) console.error(`The draft is now at revision ${current}. Read it again before changing or publishing it.`);
+  for (const issue of e?.details?.details?.issues ?? []) console.error(issueLine(issue));
   process.exit(1);
 }
 
@@ -505,6 +556,127 @@ export function makeOutcomesCommand(authManager: AuthManager): Command {
       try {
         const revision = await makeClient(authManager).outcomes.createRevision(runId);
         console.log(opts.json ? JSON.stringify(revision, null, 2) : formatRevision(revision));
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  const draft = cmd.command('draft').description('Create, check and publish an outcome draft');
+  type Json = { json?: boolean };
+  const show = (d: OutcomeDraft, opts: Json) => console.log(opts.json ? JSON.stringify({ draft: d }, null, 2) : formatDraft(d));
+
+  draft
+    .command('create')
+    .description('Create a draft from a JSON file: { name, slug?, composition: { steps, fields, results }, metadata? }')
+    .requiredOption('--file <path>', 'JSON file, or - for stdin')
+    .option('--json', 'Output raw JSON')
+    .action(async (opts: Json & { file: string }) => {
+      try {
+        show(await makeClient(authManager).outcomes.createDraft(readJsonObject(opts.file) as never), opts);
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  draft
+    .command('list')
+    .description("List your organization's drafts, most recently changed first")
+    .option('--limit <n>', 'Page size, 1-100 (default 20)')
+    .option('--cursor <cursor>', 'Next page')
+    .option('--json', 'Output raw JSON')
+    .action(async (opts: Json & { limit?: string; cursor?: string }) => {
+      try {
+        const page = await makeClient(authManager).outcomes.listDrafts({
+          ...(opts.limit ? { limit: Number(opts.limit) } : {}),
+          ...(opts.cursor ? { cursor: opts.cursor } : {}),
+        });
+        if (opts.json) return console.log(JSON.stringify(page, null, 2));
+        if (page.drafts.length === 0) return console.log(chalk.dim('No drafts.'));
+        for (const d of page.drafts) console.log(`${d.id}  ${chalk.bold(d.slug)} ${d.version}  rev ${d.revision}  ${d.name}`);
+        if (page.nextCursor) console.log(chalk.dim(`More: --cursor ${page.nextCursor}`));
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  draft
+    .command('get <draftId>')
+    .description('Show a draft and its revision')
+    .option('--json', 'Output raw JSON')
+    .action(async (draftId: string, opts: Json) => {
+      try {
+        show(await makeClient(authManager).outcomes.getDraft(draftId), opts);
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  draft
+    .command('update <draftId>')
+    .description('Change a draft from a JSON file: { name?, composition?, metadata? }')
+    .requiredOption('--file <path>', 'JSON file, or - for stdin')
+    .option('--expected-revision <n>', 'The revision you last read; a stale one changes nothing')
+    .option('--json', 'Output raw JSON')
+    .action(async (draftId: string, opts: Json & { file: string; expectedRevision?: string }) => {
+      try {
+        const expectedRevision = parseRevision(opts.expectedRevision);
+        show(await makeClient(authManager).outcomes.updateDraft(draftId, { ...readJsonObject(opts.file), expectedRevision } as never), opts);
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  draft
+    .command('validate <draftId>')
+    .description('Say whether a draft can be published and what stops it; exits 1 when it cannot')
+    .option('--json', 'Output raw JSON')
+    .action(async (draftId: string, opts: Json) => {
+      try {
+        const validation = await makeClient(authManager).outcomes.validateDraft(draftId);
+        console.log(opts.json ? JSON.stringify(validation, null, 2) : formatValidation(validation));
+        if (!validation.publishable) process.exit(1);
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  draft
+    .command('publish <draftId>')
+    .description('Publish exactly the revision named as a version; runs nothing')
+    .option('--expected-revision <n>', 'The revision to publish: the one you validated')
+    .option('--json', 'Output raw JSON')
+    .action(async (draftId: string, opts: Json & { expectedRevision?: string }) => {
+      try {
+        const published = await makeClient(authManager).outcomes.publishDraft(draftId, parseRevision(opts.expectedRevision));
+        console.log(
+          opts.json
+            ? JSON.stringify({ published }, null, 2)
+            : `${chalk.green('Published')} ${chalk.bold(published.slug)} ${published.version}\nRun it: whizzy outcomes run ${published.slug} --outcome-version ${published.version}`,
+        );
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  draft
+    .command('delete <draftId>')
+    .description('Delete a draft')
+    .action(async (draftId: string) => {
+      try {
+        await makeClient(authManager).outcomes.deleteDraft(draftId);
+        console.log(`Deleted draft ${draftId}`);
+      } catch (err) {
+        fail(err);
+      }
+    });
+
+  draft
+    .command('new-version <slug>')
+    .description('Open a draft of the next version of an outcome you published (or return the one already open)')
+    .option('--json', 'Output raw JSON')
+    .action(async (slug: string, opts: Json) => {
+      try {
+        show(await makeClient(authManager).outcomes.draftNextVersion(slug), opts);
       } catch (err) {
         fail(err);
       }

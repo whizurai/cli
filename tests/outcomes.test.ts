@@ -8,6 +8,14 @@ import os from 'os';
 import path from 'path';
 
 const mockOutcomes = {
+  createDraft: jest.fn(),
+  listDrafts: jest.fn(),
+  getDraft: jest.fn(),
+  updateDraft: jest.fn(),
+  deleteDraft: jest.fn(),
+  validateDraft: jest.fn(),
+  publishDraft: jest.fn(),
+  draftNextVersion: jest.fn(),
   list: jest.fn(),
   get: jest.fn(),
   versions: jest.fn(),
@@ -301,6 +309,39 @@ describe('whizzy outcomes quote', () => {
     mockOutcomes.versions.mockResolvedValue([{ version: 'v2', publishedAt: '2026-12-01T00:00:00.000Z' }]);
     await makeOutcomesCommand(auth).parseAsync(['versions', 'product-shot', '--json'], { from: 'user' });
     expect(JSON.parse(log.mock.calls[2][0])).toEqual({ versions: [{ version: 'v2', publishedAt: '2026-12-01T00:00:00.000Z' }] });
+  });
+
+  it('draft create, update, validate and publish go through the SDK with the revision', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whizzy-draft-'));
+    const file = path.join(dir, 'draft.json');
+    const composition = { steps: [{ id: 'render', capabilityId: 'image:generate', bindings: {} }], fields: [], results: [] };
+    fs.writeFileSync(file, JSON.stringify({ name: 'Poster', composition }));
+    const draft = { id: 'd1', slug: 'poster', name: 'Poster', version: 'v1', status: 'draft', revision: 1, composition };
+
+    mockOutcomes.createDraft.mockResolvedValue(draft);
+    await makeOutcomesCommand(auth).parseAsync(['draft', 'create', '--file', file], { from: 'user' });
+    expect(mockOutcomes.createDraft).toHaveBeenCalledWith({ name: 'Poster', composition });
+    expect(log.mock.calls[0][0]).toContain('Revision: 1');
+
+    mockOutcomes.updateDraft.mockResolvedValue({ ...draft, revision: 2 });
+    await makeOutcomesCommand(auth).parseAsync(['draft', 'update', 'd1', '--expected-revision', '1', '--file', file, '--json'], { from: 'user' });
+    expect(mockOutcomes.updateDraft).toHaveBeenCalledWith('d1', { name: 'Poster', composition, expectedRevision: 1 });
+
+    mockOutcomes.validateDraft.mockResolvedValue({ revision: 2, publishable: false, issues: [{ code: 'missing_source', message: 'Prompt has no source', stepId: 'render' }] });
+    await makeOutcomesCommand(auth).parseAsync(['draft', 'validate', 'd1'], { from: 'user' });
+    expect(log.mock.calls[2][0]).toContain('Prompt has no source');
+    expect(exit).toHaveBeenCalledWith(1);
+
+    mockOutcomes.publishDraft.mockResolvedValue({ slug: 'poster', version: 'v1', publishedAt: 'now', outcomeId: 'd1', revision: 2 });
+    await makeOutcomesCommand(auth).parseAsync(['draft', 'publish', 'd1', '--expected-revision', '2'], { from: 'user' });
+    expect(mockOutcomes.publishDraft).toHaveBeenCalledWith('d1', 2);
+    expect(log.mock.calls[3][0]).toContain('--outcome-version v1');
+  });
+
+  it('draft publish and update refuse to guess the revision', async () => {
+    await makeOutcomesCommand(auth).parseAsync(['draft', 'publish', 'd1'], { from: 'user' });
+    expect(mockOutcomes.publishDraft).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledWith(1);
   });
 
   it('list refuses a limit outside 1 to 100 before calling the API', async () => {
