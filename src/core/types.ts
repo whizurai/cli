@@ -331,3 +331,66 @@ export interface ModelCatalog {
   version: string;
   operations: CatalogOperationView[];
 }
+
+// ─── Provider catalogue (GET /v1/model-router/provider-catalog) ─────────────
+// Mirrors ProviderCatalog in @whizurai/types 1.33.0.
+
+export const PROVIDER_CATALOG_USE_CASES = [
+  'talking-picture',
+  'image-to-video',
+  'text-to-video',
+  'text-to-image',
+  'image-edit',
+] as const;
+export const PROVIDER_CATALOG_HOSTS = ['kieai', 'wivy'] as const;
+export const PROVIDER_CATALOG_STATUSES = ['candidate', 'validated', 'unlisted', 'retired'] as const;
+
+export type ProviderCatalogUseCase = (typeof PROVIDER_CATALOG_USE_CASES)[number];
+export type ProviderCatalogHost = (typeof PROVIDER_CATALOG_HOSTS)[number];
+/** candidate: runs only when named; validated: may be routed to; unlisted / retired: not runnable. */
+export type ProviderCatalogStatus = (typeof PROVIDER_CATALOG_STATUSES)[number];
+
+export interface ProviderCatalogQuery {
+  useCase?: ProviderCatalogUseCase;
+  host?: ProviderCatalogHost;
+  status?: ProviderCatalogStatus;
+}
+
+export interface ProviderCatalogPrice {
+  usd: number;
+  /** What `usd` is charged per. */
+  unit: 'second' | 'image' | 'video' | 'request' | 'other';
+  resolution?: string;
+  durationSec?: number;
+  label: string;
+}
+
+export interface ProviderCatalogMode {
+  mode: string;
+  useCases: ProviderCatalogUseCase[];
+  /** Role (image, audio, prompt, …) to the provider's input field. */
+  fields: Record<string, string>;
+  prices: ProviderCatalogPrice[];
+}
+
+export interface ProviderCatalogModel {
+  /** `host/model`, also accepted as `model`. */
+  id: string;
+  host: ProviderCatalogHost;
+  model: string;
+  title?: string;
+  modality?: 'video' | 'image' | 'audio' | '3d' | 'other';
+  status: ProviderCatalogStatus;
+  canonical?: string;
+  useCases: ProviderCatalogUseCase[];
+  modes: ProviderCatalogMode[];
+  sourceUrl?: string;
+  syncedAt?: string;
+}
+
+export interface ProviderCatalog {
+  version: 1;
+  useCases: ProviderCatalogUseCase[];
+  useCase?: ProviderCatalogUseCase;
+  models: ProviderCatalogModel[];
+}
