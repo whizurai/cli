@@ -8,6 +8,20 @@ import os from 'os';
 import path from 'path';
 
 const mockOutcomes = {
+  createDraft: jest.fn(),
+  listDrafts: jest.fn(),
+  getDraft: jest.fn(),
+  updateDraft: jest.fn(),
+  deleteDraft: jest.fn(),
+  validateDraft: jest.fn(),
+  publishDraft: jest.fn(),
+  draftNextVersion: jest.fn(),
+  generateDraft: jest.fn(),
+  getOperation: jest.fn(),
+  waitForOperation: jest.fn(),
+  list: jest.fn(),
+  get: jest.fn(),
+  versions: jest.fn(),
   run: jest.fn(),
   quote: jest.fn(),
   getRun: jest.fn(),
@@ -36,6 +50,7 @@ import {
   formatQuote,
   formatWorkspace,
   formatRevision,
+  formatOperation,
   parseCommand,
   parseExecutionPolicy,
   makeOutcomesCommand,
@@ -257,6 +272,99 @@ describe('whizzy outcomes quote', () => {
     expect(exit).not.toHaveBeenCalled();
   });
 
+  it('list, get and versions read the catalog through the SDK', async () => {
+    const summary = {
+      slug: 'product-shot',
+      name: 'Product shot',
+      tagline: 'A studio photo',
+      description: null,
+      category: null,
+      tags: [],
+      visibility: 'private' as const,
+      owned: true,
+      latestVersion: 'v2',
+      publishedAt: '2026-12-01T00:00:00.000Z',
+      estimatedACU: 3,
+    };
+    mockOutcomes.list.mockResolvedValue({ outcomes: [summary], nextCursor: 'c1' });
+    await makeOutcomesCommand(auth).parseAsync(['list', '--marketplace', '--search', 'shot', '--limit', '5'], { from: 'user' });
+    expect(mockOutcomes.list).toHaveBeenCalledWith({ scope: 'marketplace', search: 'shot', limit: 5 });
+    expect(log.mock.calls[0][0]).toContain('product-shot');
+    expect(log.mock.calls[0][0]).toContain('--cursor c1');
+
+    const detail = {
+      ...summary,
+      version: 'v1',
+      longDescription: null,
+      estimatedDuration: null,
+      inputs: { fields: [{ fieldKey: 'prompt', type: 'text', required: true }], satisfied: [], executionValues: {} },
+      results: [{ key: 'image', label: 'Image' }],
+      variants: [{ slug: 'square' }],
+    };
+    mockOutcomes.get.mockResolvedValue(detail);
+    await makeOutcomesCommand(auth).parseAsync(['get', 'product-shot', '--outcome-version', 'v1'], { from: 'user' });
+    expect(mockOutcomes.get).toHaveBeenCalledWith('product-shot', 'v1');
+    const shown = log.mock.calls[1][0] as string;
+    expect(shown).toContain('prompt');
+    expect(shown).toContain('required');
+    expect(shown).toContain('Latest published: v2');
+    expect(shown).toContain('image');
+
+    mockOutcomes.versions.mockResolvedValue([{ version: 'v2', publishedAt: '2026-12-01T00:00:00.000Z' }]);
+    await makeOutcomesCommand(auth).parseAsync(['versions', 'product-shot', '--json'], { from: 'user' });
+    expect(JSON.parse(log.mock.calls[2][0])).toEqual({ versions: [{ version: 'v2', publishedAt: '2026-12-01T00:00:00.000Z' }] });
+  });
+
+  it('draft create, update, validate and publish go through the SDK with the revision', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whizzy-draft-'));
+    const file = path.join(dir, 'draft.json');
+    const composition = { steps: [{ id: 'render', capabilityId: 'image:generate', bindings: {} }], fields: [], results: [] };
+    fs.writeFileSync(file, JSON.stringify({ name: 'Poster', composition }));
+    const draft = { id: 'd1', slug: 'poster', name: 'Poster', version: 'v1', status: 'draft', revision: 1, composition };
+
+    mockOutcomes.createDraft.mockResolvedValue(draft);
+    await makeOutcomesCommand(auth).parseAsync(['draft', 'create', '--file', file], { from: 'user' });
+    expect(mockOutcomes.createDraft).toHaveBeenCalledWith({ name: 'Poster', composition });
+    expect(log.mock.calls[0][0]).toContain('Revision: 1');
+
+    mockOutcomes.updateDraft.mockResolvedValue({ ...draft, revision: 2 });
+    await makeOutcomesCommand(auth).parseAsync(['draft', 'update', 'd1', '--expected-revision', '1', '--file', file, '--json'], { from: 'user' });
+    expect(mockOutcomes.updateDraft).toHaveBeenCalledWith('d1', { name: 'Poster', composition, expectedRevision: 1 });
+
+    mockOutcomes.validateDraft.mockResolvedValue({ revision: 2, publishable: false, issues: [{ code: 'missing_source', message: 'Prompt has no source', stepId: 'render' }] });
+    await makeOutcomesCommand(auth).parseAsync(['draft', 'validate', 'd1'], { from: 'user' });
+    expect(log.mock.calls[2][0]).toContain('Prompt has no source');
+    expect(exit).toHaveBeenCalledWith(1);
+
+    mockOutcomes.publishDraft.mockResolvedValue({ slug: 'poster', version: 'v1', publishedAt: 'now', outcomeId: 'd1', revision: 2 });
+    await makeOutcomesCommand(auth).parseAsync(['draft', 'publish', 'd1', '--expected-revision', '2'], { from: 'user' });
+    expect(mockOutcomes.publishDraft).toHaveBeenCalledWith('d1', 2);
+    expect(log.mock.calls[3][0]).toContain('--outcome-version v1');
+  });
+
+  it('draft publish and update refuse to guess the revision', async () => {
+    await makeOutcomesCommand(auth).parseAsync(['draft', 'publish', 'd1'], { from: 'user' });
+    expect(mockOutcomes.publishDraft).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('list refuses a limit outside 1 to 100 before calling the API', async () => {
+    await makeOutcomesCommand(auth).parseAsync(['list', '--limit', '0'], { from: 'user' });
+    expect(mockOutcomes.list).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('--outcome-version pins the version on quote and on run', async () => {
+    mockOutcomes.quote.mockResolvedValue({ ...quote, outcomeVersion: 'v2' });
+    await makeOutcomesCommand(auth).parseAsync(['quote', 'product-shot', '--outcome-version', 'v2'], { from: 'user' });
+    expect(mockOutcomes.quote).toHaveBeenCalledWith('product-shot', { inputs: {}, outcomeVersion: 'v2' });
+    expect(log.mock.calls[0][0]).toContain('product-shot v2');
+
+    mockOutcomes.run.mockResolvedValue({ id: 'or_1', status: 'PENDING', outcomeVersion: 'v2', statusUrl: '/v1/outcomes/runs/or_1' });
+    await makeOutcomesCommand(auth).parseAsync(['run', 'product-shot', '--outcome-version', 'v2', '--json'], { from: 'user' });
+    expect(mockOutcomes.run.mock.calls[0][2]).toMatchObject({ outcomeVersion: 'v2' });
+  });
+
   it('sends only inputs when nothing else is given', async () => {
     mockOutcomes.quote.mockResolvedValue(quote);
     await makeOutcomesCommand(auth).parseAsync(['quote', 'product-shot'], { from: 'user' });
@@ -445,5 +553,58 @@ describe('interactive runs', () => {
     expect(printed).toMatch(/STATE_CHANGED: Refresh\./);
     expect(printed).toMatch(/control revision: 4/);
     expect(exit).toHaveBeenCalledWith(1);
+  });
+});
+
+describe('what a run delivered', () => {
+  it('formatRun says how many declared results the run has and which are missing', () => {
+    const run = { ...doneRun, outputContract: { status: 'partial' as const, declared: ['summary', 'document'], produced: ['summary'], missing: ['document'] } };
+    expect(formatRun(run as never)).toContain('Results:   1 of 2 declared, missing document');
+    expect(formatRun({ ...doneRun, outputContract: { status: 'undeclared', declared: [], produced: [], missing: [] } } as never)).not.toContain('Results:');
+    expect(formatRun(doneRun as never)).not.toContain('Results:');
+  });
+});
+
+describe('outcomes draft generate', () => {
+  const pending = { id: 'op1', kind: 'outcome_draft_generation' as const, status: 'pending' as const, createdAt: '2026-12-16T00:00:00.000Z' };
+  const done = {
+    ...pending,
+    status: 'succeeded' as const,
+    result: { draft: { id: 'd1', slug: 'poster', revision: 1, publishable: false }, problems: ['The result is not connected.'], missing: 'video' },
+  };
+
+  it('formatOperation shows the draft, what stops a publish and what is missing', () => {
+    const text = formatOperation(done);
+    expect(text).toContain('Draft d1');
+    expect(text).toContain('not publishable');
+    expect(text).toContain('The result is not connected.');
+    expect(text).toContain('No capability for: video');
+    expect(formatOperation(pending)).toContain('whizzy outcomes operation op1 --wait');
+    expect(formatOperation({ ...pending, status: 'failed', error: { code: 'PLANNING_FAILED', message: 'No plan.' } })).toContain('No plan.');
+  });
+
+  it('generate --wait starts the operation, waits and prints the draft', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    mockOutcomes.generateDraft.mockResolvedValue({ operationId: 'op1', statusUrl: '/v1/operations/op1', operation: pending });
+    mockOutcomes.waitForOperation.mockResolvedValue(done);
+    await makeOutcomesCommand(auth).parseAsync(
+      ['draft', 'generate', 'A poster from a product photo', '--idempotency-key', 'k-12345678', '--wait', '--timeout', '1000'],
+      { from: 'user' },
+    );
+    expect(mockOutcomes.generateDraft).toHaveBeenCalledWith({ description: 'A poster from a product photo', idempotencyKey: 'k-12345678' });
+    expect(mockOutcomes.waitForOperation).toHaveBeenCalledWith('op1', { timeout: 1000 });
+    expect(log.mock.calls[log.mock.calls.length - 1][0]).toContain('Draft d1');
+    log.mockRestore();
+  });
+
+  it('operation --json prints the operation without waiting', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    mockOutcomes.waitForOperation.mockClear();
+    mockOutcomes.getOperation.mockResolvedValue(pending);
+    await makeOutcomesCommand(auth).parseAsync(['operation', 'op1', '--json'], { from: 'user' });
+    expect(mockOutcomes.getOperation).toHaveBeenCalledWith('op1');
+    expect(mockOutcomes.waitForOperation).not.toHaveBeenCalled();
+    expect(JSON.parse(log.mock.calls[log.mock.calls.length - 1][0])).toEqual({ operation: pending });
+    log.mockRestore();
   });
 });

@@ -205,6 +205,24 @@ whizzy automations budget 20
 ### `whizzy outcomes` — run a published outcome and get its result
 
 ```bash
+# Find an outcome and see what a run of it takes and returns
+whizzy outcomes list                       # your organization's; --marketplace for the marketplace
+whizzy outcomes list --search poster --limit 5
+whizzy outcomes get product-shot           # inputs (the keys for --input) and declared results
+whizzy outcomes versions product-shot      # published versions, newest first
+whizzy outcomes get product-shot --outcome-version v2
+
+# Author an outcome: a draft from a JSON file, checked, then published as a version
+whizzy outcomes draft create --file draft.json      # { "name", "composition": { "steps", "fields", "results" } }
+whizzy outcomes draft validate <draftId>            # lists what stops a publish; exits 1 if anything does
+whizzy outcomes draft update <draftId> --expected-revision 1 --file change.json
+whizzy outcomes draft publish <draftId> --expected-revision 2   # prints the version to pin
+whizzy outcomes draft new-version product-shot      # a draft of a published outcome's next version
+
+# Or start from a description: an operation plans the draft; nothing is published or run
+whizzy outcomes draft generate "A poster from a product photo and a headline" --wait
+whizzy outcomes operation <operationId> --wait       # the same operation, read later
+
 # Start a run and wait for it: prints status changes, then the result and assets.
 # Exits 1 if the run FAILED or was CANCELLED.
 whizzy outcomes run product-shot --input prompt="a red bicycle" --input n=2 --wait
@@ -220,6 +238,7 @@ whizzy outcomes run multiwave-pledge-packing-manifest -f pledge_lines=lines.csv 
 
 # What a run would hold from the balance and whether it would start now; starts nothing.
 # Inputs may be incomplete; same --input/--inputs-json/--variant/--app-id as run.
+# --outcome-version v2 on run or quote pins an exact published version (latest when omitted).
 whizzy outcomes quote product-shot -i prompt="a red bicycle"   # --json for {"quote": {...}}
 
 # A run started elsewhere
@@ -227,6 +246,11 @@ whizzy outcomes status <runId>
 whizzy outcomes assets <runId>
 ```
 
+- `draft generate` prints the draft it made, whether it can be published, and what stops it.
+  Without `--wait` it prints the operation id and returns at once. It exits 1 when planning failed.
+- `draft update` and `draft publish` need `--expected-revision`, the revision you last read. If
+  the draft has changed since, nothing is written and the command prints the current revision.
+  The key needs the `outcomes.write` scope, and `outcomes.publish` to publish.
 - `--input key=value` takes the outcome's unlocked `fieldKey`s. The value is
   parsed as JSON when it parses (`n=2` → 2, `hd=true` → true), else kept as a
   string; quote it to force a string (`zip='"02134"'`).
