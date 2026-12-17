@@ -160,6 +160,24 @@ whizzy models --operation image_edit
 whizzy models --json
 ```
 
+### `whizzy models provider-catalog` — synced kie.ai and Wivy models, with prices
+
+```bash
+# Every runnable synced model (candidate: runs only when named; validated: may be routed to),
+# with its status, modality, use cases and published prices
+whizzy models provider-catalog
+
+# One use case (talking-picture | image-to-video | text-to-video | text-to-image | image-edit),
+# host (kieai | wivy) or status (candidate | validated | unlisted | retired)
+whizzy models provider-catalog --use-case talking-picture --host kieai
+
+# Raw GET /v1/model-router/provider-catalog (modes, input fields, prices)
+whizzy models provider-catalog --use-case talking-picture --json
+```
+
+A model's `id` (`host/model`) is accepted as `model` by a video capability that reads the
+provider catalogue. Platform doc: `whizai-platform/docs/provider-catalog.md`.
+
 ### `whizzy automations` — start a run when another finishes, a step succeeds, on a schedule or when a primitive is created
 
 ```bash

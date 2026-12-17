@@ -5,12 +5,14 @@
  *   whizzy models                          # every operation: default, then each model
  *   whizzy models --operation image_edit   # one operation
  *   whizzy models --json                   # raw GET /v1/model-router/catalog
+ *   whizzy models provider-catalog         # synced kie.ai / Wivy models (./provider-catalog.ts)
  */
 
 import { Command } from 'commander';
 import chalk from 'chalk';
 import { ApiClient } from '../core/api-client';
 import { AuthManager } from '../auth';
+import { makeProviderCatalogCommand } from './provider-catalog';
 import { CATALOG_OPERATIONS, type CatalogOperation, type CatalogPrice, type ModelCatalog } from '../core/types';
 
 /** "$0.09/image (2026-11-25)", "$1.25/Mtok in (…)", "local (…)". */
@@ -62,5 +64,6 @@ export function makeModelsCommand(authManager: AuthManager): Command {
         console.error(chalk.red('Error:'), message);
         process.exit(1);
       }
-    });
+    })
+    .addCommand(makeProviderCatalogCommand(authManager));
 }

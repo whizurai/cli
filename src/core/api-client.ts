@@ -23,6 +23,8 @@ import type {
   VideoRouteTable,
   CatalogOperation,
   ModelCatalog,
+  ProviderCatalog,
+  ProviderCatalogQuery,
 } from './types';
 import { CLI_VERSION } from '../version';
 
@@ -117,6 +119,19 @@ export class ApiClient {
   async getModelCatalog(operation?: CatalogOperation): Promise<ModelCatalog> {
     const res = await this.http.get('/v1/model-router/catalog', operation ? { params: { operation } } : undefined);
     return res.data as ModelCatalog;
+  }
+
+  /** The provider catalogue (`GET /v1/model-router/provider-catalog`): synced kie.ai and Wivy models, filtered. */
+  async getProviderCatalog(query: ProviderCatalogQuery = {}): Promise<ProviderCatalog> {
+    const params: Record<string, string> = {};
+    if (query.useCase) params.useCase = query.useCase;
+    if (query.host) params.host = query.host;
+    if (query.status) params.status = query.status;
+    const res = await this.http.get(
+      '/v1/model-router/provider-catalog',
+      Object.keys(params).length ? { params } : undefined,
+    );
+    return res.data as ProviderCatalog;
   }
 
   async getCapability(idOrSlug: string): Promise<Capability> {
