@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@whizurai/sdk-js':
-        specifier: 3.25.0
-        version: 3.25.0
+        specifier: 3.29.0
+        version: 3.29.0
       axios:
         specifier: ^1.6.2
         version: 1.20.0
@@ -1289,8 +1289,8 @@ packages:
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
 
-  '@whizurai/sdk-js@3.25.0':
-    resolution: {integrity: sha512-03xohbAF1DjP6qN/Y/nfLfXV7kMEt0HA3mv+IEH9yy4eNrPUt2iqshWcQPbUCD8q+KZjKM+bmAqeJ55BjwiXaw==, tarball: https://npm.pkg.github.com/download/@whizurai/sdk-js/3.25.0/e221270068912d1469710bbef00d0adb4e2b089c}
+  '@whizurai/sdk-js@3.29.0':
+    resolution: {integrity: sha512-IHJfdhyXlpbqCfQPOyzJSFGE+BI9kC9Sz4/BasGupabPAFLVt8/qqmBEDjQo/vgWTId/e0k3pwRBTOu1Ajg3pQ==, tarball: https://npm.pkg.github.com/download/@whizurai/sdk-js/3.29.0/3c6bf9d851fa2219b7cd75fec20523e283820b7b}
 
   accepts@1.3.8:
     resolution: {integrity: sha512-PYAthTa2m2VKxuvSD3DPC/Gy+U+sOA1LAuT8mkmRuvw+NACSaeXEQ+NHcVF7rONl6qcaxV3Uuemwawk+7+SJLw==}
@@ -4613,7 +4613,7 @@ snapshots:
 
   '@ungap/structured-clone@1.4.0': {}
 
-  '@whizurai/sdk-js@3.25.0':
+  '@whizurai/sdk-js@3.29.0':
     dependencies:
       axios: 1.20.0
       axios-retry: 3.9.1
